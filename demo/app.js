@@ -14,6 +14,7 @@ import {
   resetDemoAccount, saveAccountState, signupWithEmail,
 } from './storage.js';
 import { areaLineChartSVG, barChartSVG, donutChartSVG, probabilityRingSVG } from './charts.js';
+import { createChatState, generateAgentReply, renderChatbot } from './chatbot.js';
 
 const app = document.getElementById('app');
 const tipEl = document.getElementById('chart-tooltip');
@@ -48,6 +49,7 @@ const ui = {
   setupError: '',
   customForm: { open: false, name: '', price: 45000, category: 'Custom Goal', error: '' },
   confirmDeleteGoalId: null,
+  chat: createChatState(),
   sim: { preset: 'market-drop', shock: -15, inflation: 5, extraMonthly: 0, pauseMonths: 0 },
   toast: '',
 };
@@ -1345,6 +1347,34 @@ function renderDeleteConfirmModal() {
   </div>`;
 }
 
+function scrollChatBottom() {
+  const box = document.getElementById('ai-messages-scroll');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+function sendChatQuery(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return;
+  const ag = ui.chat.activeAgent;
+  const reply = generateAgentReply(ag, trimmed, getSelectedGoal(), ui.account.profile);
+  ui.chat.history[ag] = [
+    ...(ui.chat.history[ag] || []),
+    { role: 'user', text: trimmed },
+    { role: 'bot', text: reply.text, actions: reply.actions },
+  ];
+  ui.chat.input = '';
+  render();
+  scrollChatBottom();
+}
+
+function appendBotNote(text, actions = []) {
+  const ag = ui.chat.activeAgent;
+  ui.chat.history[ag] = [
+    ...(ui.chat.history[ag] || []),
+    { role: 'bot', text, actions },
+  ];
+}
+
 // ==========================================
 // MASTER RENDER
 // ==========================================
@@ -1367,7 +1397,11 @@ function render() {
       case 'profile': view = renderProfile(); break;
       default: view = renderDashboard();
     }
-    app.innerHTML = renderShell(view) + renderDeleteConfirmModal() + (ui.toast ? `<div class="toast">${icon('checkCircle', 16)} ${esc(ui.toast)}</div>` : '');
+    app.innerHTML =
+      renderShell(view) +
+      renderDeleteConfirmModal() +
+      renderChatbot(ui.chat, getSelectedGoal(), ui.account.profile) +
+      (ui.toast ? `<div class="toast">${icon('checkCircle', 16)} ${esc(ui.toast)}</div>` : '');
   }
 }
 
@@ -1558,7 +1592,97 @@ app.addEventListener('click', (e) => {
   } else if (a === 'reset-demo') {
     ui.account = resetDemoAccount();
     ui.route = 'dashboard';
+    ui.chat = createChatState();
     showToast('Demo data reset.');
+  } else if (a === 'chat-toggle') {
+    ui.chat.open = !ui.chat.open;
+    render();
+    if (ui.chat.open) scrollChatBottom();
+  } else if (a === 'chat-close') {
+    ui.chat.open = false;
+    render();
+  } else if (a === 'chat-agent') {
+    ui.chat.activeAgent = el.dataset.agent;
+    render();
+    scrollChatBottom();
+  } else if (a === 'chat-chip') {
+    sendChatQuery(el.dataset.text);
+  } else if (a === 'chat-nav') {
+    const dest = el.dataset.value || 'catalog';
+    if (dest === 'catalog') ui.catalogCategory = 'All';
+    ui.route = dest;
+    ui.chat.open = false;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    render();
+  } else if (a === 'chat-sip-500') {
+    const g = getSelectedGoal();
+    if (!g) return;
+    const updated = { ...g, monthlyContribution: (Number(g.monthlyContribution) || 0) + 500 };
+    updateGoalRecord(updated);
+    const nm = calculateGoalMetrics(updated, ui.account.profile.assumptions);
+    const np = calculateProbabilityScore(updated, nm, ui.account.profile);
+    appendBotNote(`Done! Increased ${updated.name || updated.title} SIP by ₹500 to ${formatINR(updated.monthlyContribution)}/mo.\n\n• New projected corpus: ${formatINR(nm.projectedCorpus)}\n• Updated probability: ${np.score}% (${np.band})`);
+    showToast('SIP increased by ₹500/mo!');
+    scrollChatBottom();
+  } else if (a === 'chat-extend-2') {
+    const g = getSelectedGoal();
+    if (!g) return;
+    const nextMo = clamp((Number(g.targetMonths) || 12) + 2, 3, 36);
+    const updated = { ...g, targetMonths: nextMo, targetDate: addMonthsIso(nextMo) };
+    updateGoalRecord(updated);
+    const nm = calculateGoalMetrics(updated, ui.account.profile.assumptions);
+    const np = calculateProbabilityScore(updated, nm, ui.account.profile);
+    appendBotNote(`Updated! Extended ${updated.name || updated.title} timeline to ${nextMo} months.\n\n• New required SIP: ${formatINR(nm.requiredMonthlySip)}/mo\n• Updated probability: ${np.score}% (${np.band})`);
+    showToast(`Extended timeline to ${nextMo} months!`);
+    scrollChatBottom();
+  } else if (a === 'chat-holiday-toggle') {
+    const g = getSelectedGoal();
+    if (!g) return;
+    const next = !g.holidayMode;
+    updateGoalRecord({ ...g, holidayMode: next });
+    appendBotNote(next
+      ? `Holiday Mode enabled for ${g.name || g.title}. Your existing ${formatINR(g.existingSavings)} stays invested while new monthly deposits pause safely.`
+      : `Holiday Mode turned OFF for ${g.name || g.title}. Monthly SIP contributions are back on schedule.`);
+    showToast(next ? 'Holiday Mode enabled!' : 'Holiday Mode disabled.');
+    scrollChatBottom();
+  } else if (a === 'chat-autoprotect-toggle') {
+    const g = getSelectedGoal();
+    if (!g) return;
+    const next = g.autoProtect === false ? true : false;
+    updateGoalRecord({ ...g, autoProtect: next });
+    appendBotNote(`Auto-Protect is now ${next ? 'ON' : 'OFF'} for ${g.name || g.title}.${next ? ' I will automatically taper equity exposure into liquid/debt funds in the last 6 months.' : ' Automatic glidepath reminders are paused.'}`);
+    showToast(`Auto-Protect: ${next ? 'ON' : 'OFF'}`);
+    scrollChatBottom();
+  } else if (a === 'chat-safe-mode') {
+    const g = getSelectedGoal();
+    if (!g) return;
+    const updated = { ...g, initialSafePct: Math.max(g.initialSafePct || 70, 85), monthlySafePct: Math.max(g.monthlySafePct || 40, 75) };
+    updateGoalRecord(updated);
+    const nm = calculateGoalMetrics(updated, ui.account.profile.assumptions);
+    const np = calculateProbabilityScore(updated, nm, ui.account.profile);
+    appendBotNote(`Shifted ${updated.name || updated.title} to Safe Mode (${updated.initialSafePct}% Safe lump sum / ${updated.monthlySafePct}% Safe SIP).\n\n• Updated probability: ${np.score}% (${np.band})\n• Your savings are now cushioned from short-term swings.`);
+    showToast('Shifted goal to Safe Mode!');
+    scrollChatBottom();
+  } else if (a === 'chat-apply-best-deal') {
+    const g = getSelectedGoal();
+    if (!g) return;
+    const deals = getDealsForGoal(g);
+    const best = deals[0];
+    if (!best) return;
+    const updated = {
+      ...g,
+      appliedDealId: best.id,
+      dealSource: best.source,
+      dealPrice: best.price,
+      dealDiscount: best.discount,
+      appliedDiscount: best.discount,
+    };
+    updateGoalRecord(updated);
+    const nm = calculateGoalMetrics(updated, ui.account.profile.assumptions);
+    const np = calculateProbabilityScore(updated, nm, ui.account.profile);
+    appendBotNote(`Applied ${best.source} deal to ${updated.name || updated.title}!\n\n• Effective price: ${formatINR(best.price)} (saved ${formatINR(best.discount)})\n• New required SIP: ${formatINR(nm.requiredMonthlySip)}/mo\n• Updated probability: ${np.score}% (${np.band})`);
+    showToast(`Applied ${best.source} deal!`);
+    scrollChatBottom();
   }
 });
 
@@ -1573,6 +1697,12 @@ app.addEventListener('change', (e) => {
 app.addEventListener('input', (e) => {
   const el = e.target;
   const a = el.dataset.action;
+
+  // Live chat input sync (no full rerender needed while typing)
+  if (el.id === 'ai-chat-input') {
+    ui.chat.input = el.value;
+    return;
+  }
 
   // Live catalog search while preserving caret focus
   if (el.id === 'catalog-search') {
@@ -1626,6 +1756,11 @@ app.addEventListener('input', (e) => {
 app.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target;
+
+  if (form.id === 'ai-chat-form') {
+    sendChatQuery(ui.chat.input);
+    return;
+  }
 
   if (form.id === 'auth-form') {
     const fd = new FormData(form);
