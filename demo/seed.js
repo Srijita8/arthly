@@ -95,5 +95,69 @@ export function createDefaultAccountState() {
   };
 }
 
+/**
+ * Isolated Aarav demo account (separate email/account from the Guest demo account).
+ * Lets visitors try Aarav's exact Indore bike scenario without interfering with any other selectedGoal.
+ */
+export function createAaravAccountState() {
+  const bikeGoal = {
+    id: 'aarav-bike-goal',
+    productId: null,
+    name: '160cc Commuter Bike',
+    title: '160cc Commuter Bike',
+    brand: 'Example Story',
+    category: 'Vehicles',
+    image: './public/images/bike.jpg',
+    imageUrl: './public/images/bike.jpg',
+    mrp: 130000,
+    currentPrice: 130000,
+    dealPrice: 123000,
+    dealSource: 'Malwa Motors, Vijay Nagar',
+    dealDiscount: 7000,
+    appliedDealId: null,
+    appliedDiscount: 0,
+    targetMonths: 24,
+    targetDate: addMonthsIso(24),
+    existingSavings: 40000,
+    monthlyContribution: 3000,
+    inflationRate: 0.05,
+    initialSafePct: 70,
+    monthlySafePct: 40,
+    emiDownPayment: 20000,
+    emiInterestRate: 0.12,
+    emiMonths: 24,
+  };
+
+  return {
+    profile: {
+      id: 'aarav-demo',
+      name: 'Aarav',
+      email: 'aarav@arthly.demo',
+      age: 23,
+      city: 'Indore',
+      monthlySalary: 35000,
+      currentSavings: 40000,
+      monthlyCapacity: 3000,
+      riskComfort: 'balanced',
+      onboardingCompleted: true,
+      assumptions: {
+        inflationRate: 0.05,
+        safeReturn: 0.07,
+        growthReturn: 0.11,
+        emiInterestRate: 0.12,
+        emiMonths: 24,
+        emiDownPaymentPct: 0.15,
+      },
+      notifications: { paceAlerts: true, marketRiskAlerts: true, glidepathReminders: true, dealAlerts: true },
+      privacy: { hideBalances: false, showCityOffers: true },
+      createdAt: new Date().toISOString(),
+    },
+    goals: [bikeGoal],
+    miniGoals: DEFAULT_MINI_GOALS.map((m) => ({ ...m })),
+    selectedGoalId: bikeGoal.id,
+    activeGoalId: bikeGoal.id,
+  };
+}
+
 // Keep alias so any existing import continues to work cleanly
 export const createDemoAaravState = createDefaultAccountState;

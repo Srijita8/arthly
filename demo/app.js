@@ -10,7 +10,7 @@ import {
 } from './catalog.js';
 import { AARAV_STORY, INDIAN_CITIES, WHAT_IF_SCENARIOS } from './seed.js';
 import {
-  getSessionAccount, loginAsDemo, loginWithEmail, logoutAccount,
+  getSessionAccount, loginAsAaravDemo, loginAsDemo, loginWithEmail, logoutAccount,
   resetDemoAccount, saveAccountState, signupWithEmail,
 } from './storage.js';
 import { areaLineChartSVG, barChartSVG, donutChartSVG, probabilityRingSVG } from './charts.js';
@@ -181,8 +181,13 @@ function renderAuth() {
           <span style="flex:1;height:1px;background:var(--border);"></span>or explore instantly<span style="flex:1;height:1px;background:var(--border);"></span>
         </div>
 
-        <button class="btn-pink-outline w-full" data-action="demo-login">${icon('sparkles', 16)} Launch Interactive Demo</button>
-        <p class="muted text-center" style="font-size:11px;margin-top:10px;">Demo login: <code>demo@arthly.app</code> / <code>arthly123</code></p>
+        <div class="space-y-sm" style="gap:10px;display:flex;flex-direction:column;">
+          <button class="btn-pink-outline w-full" data-action="demo-login">${icon('sparkles', 16)} Launch Interactive Demo (MacBook Air M3)</button>
+          <button class="btn-soft w-full" style="padding:11px 16px;" data-action="aarav-login">${icon('user', 15)} Try Aarav's Demo (Indore · ₹35k/mo)</button>
+        </div>
+        <p class="muted text-center" style="font-size:11px;margin-top:10px;">
+          Demo: <code>demo@arthly.app</code> or <code>aarav@arthly.demo</code> · password: <code>arthly123</code>
+        </p>
       </div>
     </section>
   </div>`;
@@ -646,9 +651,12 @@ function renderDashboard() {
       <div class="flex-1">
         <div class="font-bold" style="font-size:13.5px;margin-bottom:4px;">How Aarav planned a ${esc(AARAV_STORY.goalLabel)} without a loan</div>
         <p class="muted" style="font-size:12.5px;line-height:1.5;margin:0;">${esc(AARAV_STORY.takeaway)}</p>
-        <div class="flex flex-wrap gap-4" style="margin-top:10px;font-size:12px;font-weight:700;">
-          <span>EMI Total: <span class="text-accent">${formatINR(AARAV_STORY.emiTotal, masked)}</span></span>
-          <span>Arthly Corpus: <span class="text-success">${formatINR(AARAV_STORY.arthlyCorpus, masked)}</span></span>
+        <div class="flex flex-wrap items-center justify-between gap-3" style="margin-top:10px;font-size:12px;font-weight:700;">
+          <div class="flex flex-wrap gap-4">
+            <span>EMI Total: <span class="text-accent">${formatINR(AARAV_STORY.emiTotal, masked)}</span></span>
+            <span>Arthly Corpus: <span class="text-success">${formatINR(AARAV_STORY.arthlyCorpus, masked)}</span></span>
+          </div>
+          ${p.email !== 'aarav@arthly.demo' ? `<button class="btn-soft" style="padding:6px 13px;font-size:11.5px;color:var(--primary);" data-action="aarav-login">Open Aarav's Demo ${icon('arrowRight', 13)}</button>` : `<span class="pill pill-green" style="font-size:10.5px;">Viewing Aarav's Demo</span>`}
         </div>
       </div>
     </div>
@@ -1342,6 +1350,12 @@ app.addEventListener('click', (e) => {
     if (sel) ui.sim.inflation = Math.round((sel.inflationRate ?? 0.05) * 100);
     ui.route = 'dashboard';
     render();
+  } else if (a === 'aarav-login') {
+    ui.account = loginAsAaravDemo();
+    const sel = getSelectedGoal();
+    if (sel) ui.sim.inflation = Math.round((sel.inflationRate ?? 0.05) * 100);
+    ui.route = 'dashboard';
+    showToast("Opened Aarav's demo (Indore · ₹35k/mo)");
   } else if (a === 'ob-city') { ui.onboard.city = el.dataset.city; render(); }
   else if (a === 'ob-next') {
     const sal = document.getElementById('ob-salary');

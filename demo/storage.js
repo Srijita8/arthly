@@ -1,4 +1,4 @@
-import { createDefaultAccountState } from './seed.js';
+import { createAaravAccountState, createDefaultAccountState } from './seed.js';
 
 const STORAGE_KEY = 'arthly_demo_accounts_v2';
 const SESSION_KEY = 'arthly_demo_session_v2';
@@ -16,10 +16,27 @@ function hashDemo(str) {
 function readDB() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      let dirty = false;
+      if (!parsed['demo@arthly.app']) {
+        parsed['demo@arthly.app'] = { hash: hashDemo('arthly123'), state: createDefaultAccountState() };
+        dirty = true;
+      }
+      if (!parsed['aarav@arthly.demo']) {
+        parsed['aarav@arthly.demo'] = { hash: hashDemo('arthly123'), state: createAaravAccountState() };
+        dirty = true;
+      }
+      if (dirty) writeDB(parsed);
+      return parsed;
+    }
   } catch { /* ignore */ }
   const demo = createDefaultAccountState();
-  const db = { [demo.profile.email.toLowerCase()]: { hash: hashDemo('arthly123'), state: demo } };
+  const aarav = createAaravAccountState();
+  const db = {
+    [demo.profile.email.toLowerCase()]: { hash: hashDemo('arthly123'), state: demo },
+    [aarav.profile.email.toLowerCase()]: { hash: hashDemo('arthly123'), state: aarav },
+  };
   writeDB(db);
   return db;
 }
@@ -40,6 +57,17 @@ export function loginAsDemo() {
   const key = 'demo@arthly.app';
   if (!db[key]) {
     db[key] = { hash: hashDemo('arthly123'), state: createDefaultAccountState() };
+    writeDB(db);
+  }
+  localStorage.setItem(SESSION_KEY, key);
+  return db[key].state;
+}
+
+export function loginAsAaravDemo() {
+  const db = readDB();
+  const key = 'aarav@arthly.demo';
+  if (!db[key]) {
+    db[key] = { hash: hashDemo('arthly123'), state: createAaravAccountState() };
     writeDB(db);
   }
   localStorage.setItem(SESSION_KEY, key);
