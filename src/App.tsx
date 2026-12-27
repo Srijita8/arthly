@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { DealOffer, Goal, NavRoute, UserAccountState, UserProfile } from './types/arthly';
+import type { Goal, NavRoute, ProductDeal, UserAccountState, UserProfile } from './types/arthly';
 import {
   getSessionAccount,
   logoutAccount,
@@ -84,7 +84,7 @@ export function App() {
     const goals = exists
       ? account.goals.map((g) => (g.id === goal.id ? goal : g))
       : [...account.goals, goal];
-    commit({ ...account, goals, activeGoalId: goal.id });
+    commit({ ...account, goals, selectedGoalId: goal.id, activeGoalId: goal.id });
     setModalOpen(false);
     setEditingGoal(null);
   };
@@ -94,16 +94,18 @@ export function App() {
     const activeGoalId = goals.some((g) => g.id === account.activeGoalId)
       ? account.activeGoalId
       : goals[0]?.id ?? '';
-    commit({ ...account, goals, activeGoalId });
+    commit({ ...account, goals, selectedGoalId: activeGoalId, activeGoalId });
   };
 
-  const handleApplyDeal = (deal: DealOffer) => {
+  const handleApplyDeal = (deal: ProductDeal) => {
     if (!activeGoal) return;
-    const discount = Math.max(0, deal.originalPrice - deal.discountedPrice);
     const isSame = activeGoal.appliedDealId === deal.id;
     const updatedGoal: Goal = {
       ...activeGoal,
-      appliedDiscount: isSame ? 0 : discount,
+      dealPrice: isSame ? activeGoal.currentPrice : deal.price,
+      dealSource: deal.source,
+      dealDiscount: isSame ? 0 : deal.discount,
+      appliedDiscount: isSame ? 0 : deal.discount,
       appliedDealId: isSame ? null : deal.id,
     };
     commit({

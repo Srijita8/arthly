@@ -16,7 +16,7 @@ interface GoalModalProps {
   onSave: (goal: Goal) => void;
 }
 
-const CATEGORIES: GoalCategory[] = ['bike', 'laptop', 'vacation', 'wedding', 'education', 'custom'];
+const CATEGORIES: GoalCategory[] = ['Vehicles', 'Laptops', 'Travel', 'Wedding', 'Education', 'Custom Goal'];
 
 export const GoalModal: React.FC<GoalModalProps> = ({
   initial,
@@ -24,13 +24,13 @@ export const GoalModal: React.FC<GoalModalProps> = ({
   onClose,
   onSave,
 }) => {
-  const [category, setCategory] = useState<GoalCategory>(initial?.category ?? 'bike');
+  const [category, setCategory] = useState<GoalCategory>(initial?.category ?? 'Laptops');
   const [title, setTitle] = useState(initial?.title ?? '');
   const [currentPrice, setCurrentPrice] = useState(
-    String(initial?.currentPrice ?? CATEGORY_META.bike.defaultPrice)
+    String(initial?.currentPrice ?? CATEGORY_META.Laptops.defaultPrice)
   );
   const [targetDate, setTargetDate] = useState(
-    initial?.targetDate ?? addMonthsIso(CATEGORY_META.bike.defaultMonths)
+    initial?.targetDate ?? addMonthsIso(CATEGORY_META.Laptops.defaultMonths)
   );
   const [existingSavings, setExistingSavings] = useState(
     String(initial?.existingSavings ?? 20000)
@@ -93,9 +93,18 @@ export const GoalModal: React.FC<GoalModalProps> = ({
 
     onSave({
       id: initial?.id ?? `goal-${Date.now()}`,
+      name: title.trim(),
       title: title.trim(),
+      brand: initial?.brand ?? category,
       category,
+      image: initial?.image ?? CATEGORY_META[category].image,
+      imageUrl: initial?.imageUrl ?? CATEGORY_META[category].image,
+      mrp: price,
       currentPrice: price,
+      dealPrice: initial?.dealPrice ?? price,
+      dealSource: initial?.dealSource ?? 'Direct Offer',
+      dealDiscount: initial?.dealDiscount ?? 0,
+      targetMonths: preview.months,
       targetDate,
       existingSavings: savings,
       monthlyContribution: monthly,
@@ -104,7 +113,6 @@ export const GoalModal: React.FC<GoalModalProps> = ({
       monthlySafePct: initial?.monthlySafePct ?? 40,
       appliedDiscount: initial?.appliedDiscount ?? 0,
       appliedDealId: initial?.appliedDealId ?? null,
-      imageUrl: CATEGORY_META[category].image,
       emiDownPayment: initial?.emiDownPayment ?? Math.round(price * 0.15),
       emiInterestRate: initial?.emiInterestRate ?? assumptions.emiInterestRate,
       emiMonths: initial?.emiMonths ?? assumptions.emiMonths,

@@ -240,9 +240,22 @@ export function calculateGoalMetrics(
     overrides?.incomePauseMonths ?? 0
   );
 
+  const nextSipDateObj = new Date();
+  nextSipDateObj.setDate(5);
+  if (nextSipDateObj <= new Date()) {
+    nextSipDateObj.setMonth(nextSipDateObj.getMonth() + 1);
+  }
+  const nextSipDate = nextSipDateObj.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const effectiveNowPrice = Math.max(0, goal.currentPrice - (goal.appliedDiscount || 0));
+
   return {
     monthsRemaining,
     yearsRemaining,
+    effectiveNowPrice,
     futureGoalPrice,
     discountedTarget,
     totalInvested: sim.totalInvested,
@@ -255,6 +268,7 @@ export function calculateGoalMetrics(
     completionPct,
     requiredMonthlySip,
     estimatedAchievementDate: formatDateShort(addMonthsIso(estMonths)),
+    nextSipDate,
     projection: sim.projection,
   };
 }

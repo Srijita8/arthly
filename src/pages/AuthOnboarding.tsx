@@ -29,8 +29,8 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const [savings, setSavings] = useState('40000');
   const [capacity, setCapacity] = useState('3000');
   const [city, setCity] = useState('Indore');
-  const [goalCategory, setGoalCategory] = useState<GoalCategory>('bike');
-  const [goalPrice, setGoalPrice] = useState('130000');
+  const [goalCategory, setGoalCategory] = useState<GoalCategory>('Laptops');
+  const [goalPrice, setGoalPrice] = useState('114900');
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,23 +82,32 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
       goals: [
         {
           id: firstGoalId,
+          name: `My ${CATEGORY_META[goalCategory].label}`,
           title: `My ${CATEGORY_META[goalCategory].label}`,
+          brand: goalCategory,
           category: goalCategory,
+          image: CATEGORY_META[goalCategory].image,
+          imageUrl: CATEGORY_META[goalCategory].image,
+          mrp: price,
           currentPrice: price,
+          dealPrice: price,
+          dealSource: 'Direct Offer',
+          dealDiscount: 0,
+          targetMonths: CATEGORY_META[goalCategory].defaultMonths,
           targetDate: addMonthsIso(CATEGORY_META[goalCategory].defaultMonths),
           existingSavings: sav,
           monthlyContribution: cap,
-          inflationRate: 0.06,
+          inflationRate: 0.05,
           initialSafePct: 70,
           monthlySafePct: 40,
           appliedDiscount: 0,
           appliedDealId: null,
-          imageUrl: CATEGORY_META[goalCategory].image,
           emiDownPayment: Math.round(price * 0.15),
           emiInterestRate: 0.12,
           emiMonths: 24,
         },
       ],
+      selectedGoalId: firstGoalId,
       activeGoalId: firstGoalId,
     };
     onCompleteOnboarding(updated);

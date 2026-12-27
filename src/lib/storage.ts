@@ -127,6 +127,7 @@ export async function signupWithEmail(
       savedAmount: idx === 0 ? 0 : 0,
       completed: false,
     })),
+    selectedGoalId: '',
     activeGoalId: '',
   };
 

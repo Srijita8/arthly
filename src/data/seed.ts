@@ -1,10 +1,27 @@
 import type {
+  CatalogCategory,
   MiniGoal,
   UserAccountState,
   WhatIfScenario,
 } from '../types/arthly';
 import { createGoalFromProduct, getProductById } from './catalog';
 import { addMonthsIso } from '../lib/format';
+
+export const CATEGORY_META: Record<
+  CatalogCategory,
+  { label: string; image: string; defaultPrice: number; defaultMonths: number }
+> = {
+  Vehicles: { label: 'Vehicles', image: '/images/bike.jpg', defaultPrice: 130000, defaultMonths: 24 },
+  Phones: { label: 'Phones', image: '/images/lifestyle.jpg', defaultPrice: 79900, defaultMonths: 12 },
+  Laptops: { label: 'Laptops', image: '/images/laptop.jpg', defaultPrice: 114900, defaultMonths: 18 },
+  'Home Appliances': { label: 'Home Appliances', image: '/images/lifestyle.jpg', defaultPrice: 32990, defaultMonths: 8 },
+  'Digital Appliances': { label: 'Digital Appliances', image: '/images/lifestyle.jpg', defaultPrice: 54990, defaultMonths: 12 },
+  Furniture: { label: 'Furniture', image: '/images/lifestyle.jpg', defaultPrice: 38999, defaultMonths: 9 },
+  Travel: { label: 'Travel', image: '/images/vacation.jpg', defaultPrice: 60000, defaultMonths: 12 },
+  Wedding: { label: 'Wedding', image: '/images/wedding.jpg', defaultPrice: 150000, defaultMonths: 24 },
+  Education: { label: 'Education', image: '/images/education.jpg', defaultPrice: 120000, defaultMonths: 15 },
+  'Custom Goal': { label: 'Custom Goal', image: '/images/lifestyle.jpg', defaultPrice: 45000, defaultMonths: 12 },
+};
 
 export const INDIAN_CITIES = [
   'Indore',

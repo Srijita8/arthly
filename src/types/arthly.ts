@@ -10,6 +10,8 @@ export type CatalogCategory =
   | 'Education'
   | 'Custom Goal';
 
+export type GoalCategory = CatalogCategory;
+
 export type NavRoute =
   | 'dashboard'
   | 'catalog'
@@ -34,6 +36,8 @@ export interface ProductDeal {
   validTill: string;
   isBest: boolean;
 }
+
+export type DealOffer = ProductDeal;
 
 export interface CatalogProduct {
   id: string;
@@ -116,6 +120,7 @@ export interface SelectedGoal {
   emiDownPayment?: number;
   emiInterestRate?: number;
   emiMonths?: number;
+  notes?: string;
 }
 
 export type Goal = SelectedGoal;
