@@ -47,6 +47,7 @@ const ui = {
   setupMode: 'create', // 'create' | 'edit'
   setupError: '',
   customForm: { open: false, name: '', price: 45000, category: 'Custom Goal', error: '' },
+  confirmDeleteGoalId: null,
   sim: { preset: 'market-drop', shock: -15, inflation: 5, extraMonthly: 0, pauseMonths: 0 },
   toast: '',
 };
@@ -571,6 +572,7 @@ function renderGoalSetup() {
           <button class="btn-primary flex-1" style="padding:13px 20px;font-size:14px;" data-action="setup-create">
             ${icon('checkCircle', 17)} ${ui.setupMode === 'edit' ? 'Save Goal Changes' : 'Create Goal & Open Tracker'}
           </button>
+          ${ui.setupMode === 'edit' ? `<button class="btn-danger-soft" style="padding:12px 18px;font-size:13px;" data-action="request-delete-goal" data-id="${draft.id}">${icon('trash', 15)} Delete Goal</button>` : ''}
           <button class="btn-soft" data-action="nav" data-route="catalog">Browse Other Products</button>
         </div>
       </div>
@@ -762,7 +764,11 @@ function renderDashboard() {
       <div class="card col-4 flex flex-col items-center justify-center text-center">
         <div class="eyebrow" style="color:var(--muted);margin-bottom:10px;">Goal Achievement Probability</div>
         ${probabilityRingSVG(prob, 142)}
-        <button class="text-primary font-bold" style="font-size:12px;margin-top:12px;" data-action="edit-goal" data-id="${goal.id}">Adjust Goal Plan →</button>
+        <div class="flex flex-wrap justify-center gap-2" style="margin-top:12px;">
+          <button class="text-primary font-bold" style="font-size:12px;" data-action="edit-goal" data-id="${goal.id}">Adjust Goal →</button>
+          <span class="muted" style="font-size:12px;">·</span>
+          <button class="font-bold" style="font-size:12px;color:#dc2626;" data-action="request-delete-goal" data-id="${goal.id}">Delete Goal</button>
+        </div>
       </div>
     </div>
 
@@ -941,6 +947,10 @@ function renderGoals() {
                 <div><span class="muted">Saved</span><div class="font-bold">${formatINR(g.existingSavings, masked)}</div></div>
                 <div><span class="muted">SIP/mo</span><div class="font-bold text-primary">${formatINR(g.monthlyContribution, masked)}</div></div>
                 <div class="text-right"><span class="muted">Left</span><div class="font-bold">${m.monthsRemaining} mo</div></div>
+              </div>
+              <div class="flex gap-2" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+                <button class="btn-soft flex-1" style="padding:7px 10px;font-size:11.5px;" data-action="edit-goal" data-id="${g.id}">${icon('edit', 13)} Edit</button>
+                <button class="btn-danger-soft flex-1" style="padding:7px 10px;font-size:11.5px;" data-action="request-delete-goal" data-id="${g.id}">${icon('trash', 13)} Delete</button>
               </div>
             </div>
           </div>`;
@@ -1306,6 +1316,35 @@ function renderProfile() {
   </form>`;
 }
 
+function renderDeleteConfirmModal() {
+  if (!ui.confirmDeleteGoalId || !ui.account) return '';
+  const g = ui.account.goals.find((x) => x.id === ui.confirmDeleteGoalId);
+  if (!g) return '';
+  const gn = g.name || g.title;
+  const masked = ui.account.profile.privacy.hideBalances;
+  return `
+  <div class="modal-backdrop" id="delete-backdrop">
+    <div class="modal-card fade-in" style="max-width:440px;text-align:center;">
+      <div style="width:52px;height:52px;border-radius:16px;background:#fef2f2;color:#dc2626;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">
+        ${icon('trash', 24)}
+      </div>
+      <h2 style="margin:0;font-size:20px;font-weight:800;">Delete this goal?</h2>
+      <p class="page-sub" style="margin:8px 0 16px;">This removes <strong>${esc(gn)}</strong> (${formatINR(g.existingSavings, masked)} saved) from your active goals. You can always add it again from the catalog.</p>
+      <div class="flex items-center gap-3" style="background:var(--surface-soft);border:1px solid var(--border);border-radius:14px;padding:10px 12px;text-align:left;margin-bottom:20px;">
+        <div style="width:48px;height:40px;border-radius:10px;overflow:hidden;flex-shrink:0;background:var(--bg);">${imgTag(g.image, gn, g.category, 'width:100%;height:100%;object-fit:cover;')}</div>
+        <div class="min-w-0 flex-1">
+          <div class="muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;">${esc(g.category)}</div>
+          <div class="truncate font-extrabold" style="font-size:14px;">${esc(gn)}</div>
+        </div>
+      </div>
+      <div class="flex gap-3">
+        <button class="btn-soft flex-1" data-action="cancel-delete-goal">Cancel</button>
+        <button class="btn-danger flex-1" data-action="confirm-delete-goal" data-id="${g.id}">${icon('trash', 15)} Delete Goal</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 // ==========================================
 // MASTER RENDER
 // ==========================================
@@ -1328,7 +1367,7 @@ function render() {
       case 'profile': view = renderProfile(); break;
       default: view = renderDashboard();
     }
-    app.innerHTML = renderShell(view) + (ui.toast ? `<div class="toast">${icon('checkCircle', 16)} ${esc(ui.toast)}</div>` : '');
+    app.innerHTML = renderShell(view) + renderDeleteConfirmModal() + (ui.toast ? `<div class="toast">${icon('checkCircle', 16)} ${esc(ui.toast)}</div>` : '');
   }
 }
 
@@ -1339,6 +1378,7 @@ app.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) {
     if (e.target.id === 'custom-backdrop') { ui.customForm.open = false; render(); }
+    if (e.target.id === 'delete-backdrop') { ui.confirmDeleteGoalId = null; render(); }
     return;
   }
   const a = el.dataset.action;
@@ -1434,12 +1474,26 @@ app.addEventListener('click', (e) => {
     e.stopPropagation();
     const g = ui.account.goals.find((x) => x.id === el.dataset.id);
     if (g) openSetupForExistingGoal(g);
-  } else if (a === 'delete-goal') {
+  } else if (a === 'delete-goal' || a === 'request-delete-goal') {
     e.stopPropagation();
-    const goals = ui.account.goals.filter((x) => x.id !== el.dataset.id);
+    ui.confirmDeleteGoalId = el.dataset.id;
+    render();
+  } else if (a === 'cancel-delete-goal') {
+    ui.confirmDeleteGoalId = null;
+    render();
+  } else if (a === 'confirm-delete-goal') {
+    const id = el.dataset.id;
+    const target = ui.account.goals.find((x) => x.id === id);
+    const removedName = target ? (target.name || target.title) : 'Goal';
+    const goals = ui.account.goals.filter((x) => x.id !== id);
     const nextId = goals.some((x) => x.id === ui.account.selectedGoalId) ? ui.account.selectedGoalId : (goals[0]?.id || '');
+    ui.confirmDeleteGoalId = null;
+    if (ui.setupDraft?.id === id) {
+      ui.setupDraft = null;
+      ui.route = goals.length ? 'dashboard' : 'catalog';
+    }
     commit({ ...ui.account, goals, selectedGoalId: nextId, activeGoalId: nextId });
-    showToast('Goal deleted.');
+    showToast(`${removedName} deleted.`);
   } else if (a === 'apply-deal') {
     const ctx = el.dataset.ctx;
     const targetGoal = ctx === 'setup' ? ui.setupDraft : getSelectedGoal();
