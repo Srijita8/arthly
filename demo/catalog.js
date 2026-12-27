@@ -29,10 +29,10 @@ export const CATEGORY_ICON = {
 };
 
 const CATEGORY_COLORS = {
-  'Vehicles': ['#FCE7F3', '#F20A83'],
+  'Vehicles': ['#EBECF8', '#000080'],
   'Phones': ['#EDE9FE', '#7C3AED'],
   'Laptops': ['#E0F2FE', '#0284C7'],
-  'Home Appliances': ['#E8F8F1', '#20B67A'],
+  'Home Appliances': ['#F8F1E7', '#C19A6B'],
   'Digital Appliances': ['#FFF1E6', '#EA580C'],
   'Furniture': ['#FEF3C7', '#D97706'],
   'Travel': ['#ECFEFF', '#0891B2'],
@@ -55,7 +55,7 @@ const CATEGORY_LOCAL_FALLBACK = {
  */
 export function fallbackImageFor(category, name = '') {
   if (CATEGORY_LOCAL_FALLBACK[category]) return CATEGORY_LOCAL_FALLBACK[category];
-  const [bg, fg] = CATEGORY_COLORS[category] || ['#F5F4F7', '#F20A83'];
+  const [bg, fg] = CATEGORY_COLORS[category] || ['#FBF8F3', '#000080'];
   const safeName = String(name || category).replace(/[<>&"']/g, '').slice(0, 26);
   const safeCat = String(category).replace(/[<>&"']/g, '');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520">
@@ -64,8 +64,8 @@ export function fallbackImageFor(category, name = '') {
     <circle cx="400" cy="215" r="76" fill="${fg}" opacity="0.14"/>
     <circle cx="400" cy="215" r="46" fill="${fg}" opacity="0.22"/>
     <text x="400" y="226" text-anchor="middle" font-family="system-ui,sans-serif" font-size="34" font-weight="800" fill="${fg}">${safeName.slice(0, 2).toUpperCase()}</text>
-    <text x="400" y="340" text-anchor="middle" font-family="system-ui,sans-serif" font-size="24" font-weight="800" fill="#24212A">${safeName}</text>
-    <text x="400" y="376" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="600" fill="#6E6878">${safeCat} · Arthly Goal</text>
+    <text x="400" y="340" text-anchor="middle" font-family="system-ui,sans-serif" font-size="24" font-weight="800" fill="#36454F">${safeName}</text>
+    <text x="400" y="376" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="600" fill="#5F6E78">${safeCat} · Arthly Goal</text>
   </svg>`;
   return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
 }

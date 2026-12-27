@@ -144,19 +144,19 @@ function renderAuth() {
         </div>
       </div>
       <div style="max-width:460px;margin:40px 0;">
-        <span class="pill" style="background:rgba(255,255,255,0.12);color:#ff8bc2;">Built for young Indian professionals (21–28)</span>
+        <span class="pill" style="background:rgba(255,255,255,0.12);color:#f6d7b0;">Built for young Indian professionals (21–28)</span>
         <h1>Don't borrow for your next big purchase. Build towards it.</h1>
         <p style="font-size:14.5px;line-height:1.6;color:rgba(255,255,255,0.76);">
           Choose any goal — laptops, phones, appliances, furniture, vehicles, travel, and more. Compare EMI vs Arthly, grab the best deal, and buy paid in full.
         </p>
         <div class="grid grid-3 gap-3" style="margin-top:24px;">
-          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#ff8bc2;">36+</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Catalog products</div></div>
-          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#6ee7b7;">₹0</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">EMI interest paid</div></div>
-          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#fdba74;">3 Deals</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Matched per goal</div></div>
+          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#f6d7b0;">36+</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Catalog products</div></div>
+          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#f35575;">₹0</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">EMI interest paid</div></div>
+          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#c19a6b;">3 Deals</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Matched per goal</div></div>
         </div>
       </div>
       <div class="flex items-center gap-2" style="font-size:12px;color:rgba(255,255,255,0.65);">
-        <span style="color:#6ee7b7;">${icon('shield', 16)}</span>
+        <span style="color:#f35575;">${icon('shield', 16)}</span>
         Prototype demo · Simulated prices &amp; deals · Zero bank credentials
       </div>
     </section>
@@ -208,7 +208,7 @@ function renderOnboarding() {
         <span class="pill pill-pink">Step ${s} of 2 · &lt;30s</span>
       </div>
       <div class="flex gap-2" style="margin-bottom:24px;">
-        ${[1, 2].map((n) => `<div style="flex:1;height:6px;border-radius:9999px;background:${n <= s ? 'var(--primary)' : '#EDE9F2'};"></div>`).join('')}
+        ${[1, 2].map((n) => `<div style="flex:1;height:6px;border-radius:9999px;background:${n <= s ? 'var(--primary)' : '#E3DDD3'};"></div>`).join('')}
       </div>
 
       ${s === 1 ? `
@@ -273,7 +273,7 @@ function renderShell(innerHtml) {
           </div>
         </div>` : ''}
         <div class="flex items-center gap-2" style="background:#fff;padding:8px 10px;border-radius:14px;box-shadow:0 2px 6px rgba(36,33,42,0.04);">
-          <div style="width:34px;height:34px;border-radius:11px;background:#fce7f3;color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;">${esc(initials)}</div>
+          <div style="width:34px;height:34px;border-radius:11px;background:#ebecf8;color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;">${esc(initials)}</div>
           <div class="flex-1 min-w-0">
             <div class="truncate font-bold" style="font-size:13px;">${esc(p.name)}</div>
             <div class="muted truncate" style="font-size:11px;">${esc(p.city)}</div>
@@ -587,7 +587,7 @@ function renderGoalSetup() {
               <div class="muted" style="font-size:11px;">Future Price (${(m.inflationRate * 100).toFixed(0)}% infl.)</div>
               <div class="font-extrabold" style="font-size:17px;">${formatINR(m.discountedTarget, masked)}</div>
             </div>
-            <div style="background:#fff0f7;padding:12px;border-radius:14px;">
+            <div style="background:#eef0fa;padding:12px;border-radius:14px;">
               <div class="muted" style="font-size:11px;">Required SIP / mo</div>
               <div class="font-extrabold text-primary" style="font-size:17px;">${formatINR(m.requiredMonthlySip, masked)}</div>
             </div>
@@ -595,7 +595,7 @@ function renderGoalSetup() {
               <div class="muted" style="font-size:11px;">Projected Corpus</div>
               <div class="font-extrabold" style="font-size:17px;">${formatINR(m.projectedCorpus, masked)}</div>
             </div>
-            <div style="background:#f2fcf7;padding:12px;border-radius:14px;">
+            <div style="background:#faf6f0;padding:12px;border-radius:14px;">
               <div class="muted" style="font-size:11px;">Saved vs EMI</div>
               <div class="font-extrabold text-success" style="font-size:17px;">${formatINR(netSaved, masked)}</div>
             </div>
@@ -690,8 +690,8 @@ function renderDashboard() {
     targetLine: Math.round(m.discountedTarget),
     masked,
     series: [
-      { name: 'Your Deposits', values: m.projection.map((x) => x.invested), color: '#20B67A', fill: true, fillOpacity: 0.2, width: 2.2 },
-      { name: 'Projected Corpus', values: m.projection.map((x) => x.totalCorpus), color: '#F20A83', fill: true, fillOpacity: 0.26, width: 3 },
+      { name: 'Your Deposits', values: m.projection.map((x) => x.invested), color: '#C19A6B', fill: true, fillOpacity: 0.2, width: 2.2 },
+      { name: 'Projected Corpus', values: m.projection.map((x) => x.totalCorpus), color: '#000080', fill: true, fillOpacity: 0.26, width: 3 },
     ],
   });
 
@@ -767,7 +767,7 @@ function renderDashboard() {
         <div class="flex flex-wrap justify-center gap-2" style="margin-top:12px;">
           <button class="text-primary font-bold" style="font-size:12px;" data-action="edit-goal" data-id="${goal.id}">Adjust Goal →</button>
           <span class="muted" style="font-size:12px;">·</span>
-          <button class="font-bold" style="font-size:12px;color:#dc2626;" data-action="request-delete-goal" data-id="${goal.id}">Delete Goal</button>
+          <button class="font-bold" style="font-size:12px;color:#d63657;" data-action="request-delete-goal" data-id="${goal.id}">Delete Goal</button>
         </div>
       </div>
     </div>
@@ -805,7 +805,7 @@ function renderDashboard() {
         <div class="space-y-sm">
           ${ui.account.miniGoals.map((mg) => {
             const pct = Math.min(100, Math.round((mg.savedAmount / mg.targetAmount) * 100));
-            return `<div style="border-radius:16px;padding:13px;border:1px solid ${mg.completed ? '#c6eedd' : 'var(--border)'};background:${mg.completed ? '#f2fcf7' : 'var(--surface-soft)'};">
+            return `<div style="border-radius:16px;padding:13px;border:1px solid ${mg.completed ? '#e0ccb1' : 'var(--border)'};background:${mg.completed ? '#faf6f0' : 'var(--surface-soft)'};">
               <div class="flex items-start justify-between gap-2">
                 <div>
                   <div class="flex items-center gap-1 font-bold" style="font-size:13px;">${mg.completed ? `<span class="text-success">${icon('checkCircle', 14)}</span>` : ''}${esc(mg.title)}</div>
@@ -848,9 +848,9 @@ function renderGoals() {
     const barSvg = barChartSVG({
       masked,
       items: [
-        { label: 'Traditional EMI', value: Math.round(emi.totalRepayment), color: '#FF9B54' },
-        { label: 'Arthly Net Outlay', value: Math.round(netOutlay), color: '#20B67A' },
-        { label: 'Arthly Corpus', value: Math.round(m.projectedCorpus), color: '#F20A83' },
+        { label: 'Traditional EMI', value: Math.round(emi.totalRepayment), color: '#F35575' },
+        { label: 'Arthly Net Outlay', value: Math.round(netOutlay), color: '#C19A6B' },
+        { label: 'Arthly Corpus', value: Math.round(m.projectedCorpus), color: '#000080' },
       ],
     });
 
@@ -862,7 +862,7 @@ function renderGoals() {
           <h2 style="margin:8px 0 2px;font-size:21px;font-weight:800;">Why build instead of borrow for ${esc(gName)}?</h2>
           <p class="page-sub">All numbers below reflect <strong>${esc(gName)}</strong> (${formatINR(active.currentPrice, masked)}).</p>
         </div>
-        <div style="background:#e8f8f1;padding:10px 16px;border-radius:16px;text-align:right;">
+        <div style="background:#f8f1e7;padding:10px 16px;border-radius:16px;text-align:right;">
           <div style="font-size:10.5px;font-weight:800;color:var(--success);text-transform:uppercase;">Estimated Advantage</div>
           <div style="font-size:20px;font-weight:800;color:var(--success);">${formatINR(savedVsEmi, masked)} saved</div>
         </div>
@@ -880,7 +880,7 @@ function renderGoals() {
             <div class="kv-row"><span class="muted">Loan interest rate</span><strong>${(emi.interestRate * 100).toFixed(1)}% p.a.</strong></div>
             <div class="kv-row total"><span class="text-accent">Additional interest paid</span><span class="text-accent">+${formatINR(emi.totalInterest, masked)}</span></div>
           </div>
-          <div class="grid grid-2 gap-3" style="margin-top:14px;padding-top:12px;border-top:1px solid #f4d9c4;">
+          <div class="grid grid-2 gap-3" style="margin-top:14px;padding-top:12px;border-top:1px solid #e5d2b8;">
             <div class="field"><label>Loan Rate ${(emi.interestRate * 100).toFixed(1)}%</label><input class="slider" type="range" min="8" max="22" step="0.5" value="${emi.interestRate * 100}" data-action="emi-rate" /></div>
             <div class="field"><label>Tenure ${emi.tenureMonths} mo</label><input class="slider" type="range" min="6" max="48" step="6" value="${emi.tenureMonths}" data-action="emi-months" /></div>
           </div>
@@ -999,16 +999,16 @@ function renderAllocation() {
           <div class="flex items-center justify-between"><span class="section-title" style="font-size:14px;">Lump Sum (${formatINR(g.existingSavings, masked)})</span><span class="pill pill-neutral">${g.initialSafePct}% Safe · ${100 - g.initialSafePct}% Growth</span></div>
           <input class="slider" style="margin:12px 0;" type="range" min="0" max="100" step="5" value="${g.initialSafePct}" data-action="alloc-init" />
           <div class="grid grid-2 gap-3">
-            <div style="background:#f2fcf7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(initSafe, masked)}</div></div>
-            <div style="background:#fff0f7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(initGrowth, masked)}</div></div>
+            <div style="background:#faf6f0;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(initSafe, masked)}</div></div>
+            <div style="background:#eef0fa;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(initGrowth, masked)}</div></div>
           </div>
         </div>
         <div style="border-top:1px solid var(--border);padding-top:18px;">
           <div class="flex items-center justify-between"><span class="section-title" style="font-size:14px;">Monthly SIP (${formatINR(g.monthlyContribution, masked)}/mo)</span><span class="pill pill-neutral">${g.monthlySafePct}% Safe · ${100 - g.monthlySafePct}% Growth</span></div>
           <input class="slider" style="margin:12px 0;" type="range" min="0" max="100" step="5" value="${g.monthlySafePct}" data-action="alloc-monthly" />
           <div class="grid grid-2 gap-3">
-            <div style="background:#f2fcf7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe SIP/mo</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(moSafe, masked)}</div></div>
-            <div style="background:#fff0f7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth SIP/mo</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(moGrowth, masked)}</div></div>
+            <div style="background:#faf6f0;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe SIP/mo</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(moSafe, masked)}</div></div>
+            <div style="background:#eef0fa;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth SIP/mo</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(moGrowth, masked)}</div></div>
           </div>
         </div>
         <div class="disclaimer-note"><strong>Risk Disclaimer:</strong> No real investments are executed. Equity-oriented returns are illustrative and not guaranteed.</div>
@@ -1050,8 +1050,8 @@ function renderProtector() {
     yFormat: 'pct',
     masked: false,
     series: [
-      { name: 'Safe (Liquid/Debt %)', values: gp.map((x) => x.safe), color: '#20B67A', fill: true, fillOpacity: 0.25, width: 3 },
-      { name: 'Growth (Equity %)', values: gp.map((x) => x.growth), color: '#F20A83', fill: true, fillOpacity: 0.22, width: 3 },
+      { name: 'Safe (Liquid/Debt %)', values: gp.map((x) => x.safe), color: '#C19A6B', fill: true, fillOpacity: 0.25, width: 3 },
+      { name: 'Growth (Equity %)', values: gp.map((x) => x.growth), color: '#000080', fill: true, fillOpacity: 0.22, width: 3 },
     ],
   });
 
@@ -1062,7 +1062,7 @@ function renderProtector() {
       <p class="page-sub">Pace monitoring and a six-month glidepath to protect your <strong>${esc(gn)}</strong> fund.</p>
     </div>
 
-    <div class="card flex flex-wrap items-center justify-between gap-4" style="border-left:4px solid var(--accent);background:#fffbf7;">
+    <div class="card flex flex-wrap items-center justify-between gap-4" style="border-left:4px solid var(--accent);background:#fcf9f4;">
       <div class="flex items-start gap-3" style="max-width:650px;">
         <div class="alert-icon">${icon('shield', 20)}</div>
         <div>
@@ -1181,8 +1181,8 @@ function renderSimulator() {
     targetLine: Math.round(modM.discountedTarget),
     masked,
     series: [
-      { name: 'Original Plan', values: baseM.projection.map((x) => x.totalCorpus), color: '#20B67A', width: 2.5 },
-      { name: 'Modified Scenario', values: modM.projection.map((x) => x.totalCorpus), color: '#F20A83', width: 3.1 },
+      { name: 'Original Plan', values: baseM.projection.map((x) => x.totalCorpus), color: '#C19A6B', width: 2.5 },
+      { name: 'Modified Scenario', values: modM.projection.map((x) => x.totalCorpus), color: '#000080', width: 3.1 },
     ],
   });
 
@@ -1215,7 +1215,7 @@ function renderSimulator() {
 
         <div class="grid grid-2 gap-2" style="border-top:1px solid var(--border);padding-top:12px;">
           <div style="background:var(--surface-soft);padding:10px;border-radius:12px;"><div class="muted" style="font-size:11px;">Original Date</div><div class="font-extrabold" style="font-size:13px;">${baseM.estimatedAchievementDate}</div></div>
-          <div style="background:#fff0f7;padding:10px;border-radius:12px;"><div class="muted" style="font-size:11px;">Modified Date</div><div class="font-extrabold text-primary" style="font-size:13px;">${modM.estimatedAchievementDate}</div></div>
+          <div style="background:#eef0fa;padding:10px;border-radius:12px;"><div class="muted" style="font-size:11px;">Modified Date</div><div class="font-extrabold text-primary" style="font-size:13px;">${modM.estimatedAchievementDate}</div></div>
           <div style="background:var(--surface-soft);padding:10px;border-radius:12px;"><div class="muted" style="font-size:11px;">Req. Monthly SIP</div><div class="font-extrabold" style="font-size:13px;">${formatINR(modM.requiredMonthlySip, masked)}</div></div>
           <div style="background:var(--surface-soft);padding:10px;border-radius:12px;"><div class="muted" style="font-size:11px;">Corpus Delta</div><div class="font-extrabold ${delta >= 0 ? 'text-success' : 'text-accent'}" style="font-size:13px;">${delta >= 0 ? '+' : ''}${formatINR(delta, masked)}</div></div>
         </div>
@@ -1325,7 +1325,7 @@ function renderDeleteConfirmModal() {
   return `
   <div class="modal-backdrop" id="delete-backdrop">
     <div class="modal-card fade-in" style="max-width:440px;text-align:center;">
-      <div style="width:52px;height:52px;border-radius:16px;background:#fef2f2;color:#dc2626;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">
+      <div style="width:52px;height:52px;border-radius:16px;background:#feeef2;color:#d63657;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">
         ${icon('trash', 24)}
       </div>
       <h2 style="margin:0;font-size:20px;font-weight:800;">Delete this goal?</h2>

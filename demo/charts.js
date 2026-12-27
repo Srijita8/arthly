@@ -6,18 +6,18 @@ export function probabilityRingSVG(result, size = 140) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const offset = c * (1 - result.score / 100);
-  const color = result.score >= 80 ? '#20B67A' : result.score >= 65 ? '#F20A83' : result.score >= 45 ? '#FF9B54' : '#E11D48';
+  const color = result.score >= 80 ? '#000080' : result.score >= 65 ? '#C19A6B' : result.score >= 45 ? '#F35575' : '#36454F';
 
   return `
     <div style="display:flex;flex-direction:column;align-items:center;">
       <div style="position:relative;width:${size}px;height:${size}px;">
         <svg width="${size}" height="${size}" style="transform:rotate(-90deg);">
-          <circle cx="${size/2}" cy="${size/2}" r="${r}" stroke="#EDE9F2" stroke-width="${stroke}" fill="none"/>
+          <circle cx="${size/2}" cy="${size/2}" r="${r}" stroke="#E3DDD3" stroke-width="${stroke}" fill="none"/>
           <circle cx="${size/2}" cy="${size/2}" r="${r}" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round"
             fill="none" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"/>
         </svg>
         <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
-          <div style="font-size:27px;font-weight:800;letter-spacing:-0.03em;color:#24212A;">${result.score}%</div>
+          <div style="font-size:27px;font-weight:800;letter-spacing:-0.03em;color:#36454F;">${result.score}%</div>
           <span style="margin-top:2px;background:${color}1a;color:${color};font-size:10px;font-weight:800;padding:2px 8px;border-radius:9999px;text-transform:uppercase;">${result.band}</span>
         </div>
       </div>
@@ -42,14 +42,14 @@ export function areaLineChartSVG({ series, labels, targetLine, width = 620, heig
     const val = minV + (maxV - minV) * t;
     const y = yOf(val);
     const lbl = yFormat === 'pct' ? `${Math.round(val)}%` : (masked ? '₹••' : `₹${Math.round(val / 1000)}k`);
-    return `<line x1="${pad.l}" y1="${y}" x2="${width - pad.r}" y2="${y}" stroke="#ECE8F1" stroke-dasharray="3 3"/>
-      <text x="${pad.l - 8}" y="${y + 4}" font-size="11" fill="#6E6878" text-anchor="end" font-weight="600">${lbl}</text>`;
+    return `<line x1="${pad.l}" y1="${y}" x2="${width - pad.r}" y2="${y}" stroke="#E3DDD3" stroke-dasharray="3 3"/>
+      <text x="${pad.l - 8}" y="${y + 4}" font-size="11" fill="#5F6E78" text-anchor="end" font-weight="600">${lbl}</text>`;
   }).join('');
 
   const xStep = Math.max(1, Math.ceil(labels.length / 6));
   const xLabels = labels.map((l, i) => {
     if (i !== 0 && i !== labels.length - 1 && i % xStep !== 0) return '';
-    return `<text x="${xOf(i)}" y="${height - 8}" font-size="11" fill="#6E6878" text-anchor="middle" font-weight="600">${l}</text>`;
+    return `<text x="${xOf(i)}" y="${height - 8}" font-size="11" fill="#5F6E78" text-anchor="middle" font-weight="600">${l}</text>`;
   }).join('');
 
   const defs = series.map((s, idx) => s.fill ? `
@@ -66,8 +66,8 @@ export function areaLineChartSVG({ series, labels, targetLine, width = 620, heig
   }).join('');
 
   const targetSvg = targetLine != null ? `
-    <line x1="${pad.l}" y1="${yOf(targetLine)}" x2="${width - pad.r}" y2="${yOf(targetLine)}" stroke="#FF9B54" stroke-width="2" stroke-dasharray="6 4"/>
-    <text x="${width - pad.r - 4}" y="${Math.max(14, yOf(targetLine) - 6)}" font-size="10.5" fill="#B95712" font-weight="800" text-anchor="end">Target ${yFormat === 'pct' ? targetLine + '%' : formatINR(targetLine, masked)}</text>` : '';
+    <line x1="${pad.l}" y1="${yOf(targetLine)}" x2="${width - pad.r}" y2="${yOf(targetLine)}" stroke="#C19A6B" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="${width - pad.r - 4}" y="${Math.max(14, yOf(targetLine) - 6)}" font-size="10.5" fill="#8A6538" font-weight="800" text-anchor="end">Target ${yFormat === 'pct' ? targetLine + '%' : formatINR(targetLine, masked)}</text>` : '';
 
   const hitBands = labels.map((l, i) => {
     const bw = iw / Math.max(1, labels.length);
@@ -93,8 +93,8 @@ export function barChartSVG({ items, width = 620, height = 210, masked = false }
   const grid = [0, 0.25, 0.5, 0.75, 1].map((t) => {
     const val = maxV * t;
     const y = pad.t + ih - t * ih;
-    return `<line x1="${pad.l}" y1="${y}" x2="${width - pad.r}" y2="${y}" stroke="#ECE8F1" stroke-dasharray="3 3"/>
-      <text x="${pad.l - 8}" y="${y + 4}" font-size="11" fill="#6E6878" text-anchor="end" font-weight="600">${masked ? '₹••' : '₹' + Math.round(val / 1000) + 'k'}</text>`;
+    return `<line x1="${pad.l}" y1="${y}" x2="${width - pad.r}" y2="${y}" stroke="#E3DDD3" stroke-dasharray="3 3"/>
+      <text x="${pad.l - 8}" y="${y + 4}" font-size="11" fill="#5F6E78" text-anchor="end" font-weight="600">${masked ? '₹••' : '₹' + Math.round(val / 1000) + 'k'}</text>`;
   }).join('');
 
   const bars = items.map((d, i) => {
@@ -103,8 +103,8 @@ export function barChartSVG({ items, width = 620, height = 210, masked = false }
     const y = pad.t + ih - h;
     return `<g data-tip="${d.label}: ${formatINR(d.value, masked)}">
       <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="12" fill="${d.color}"/>
-      <text x="${x + barW / 2}" y="${y - 6}" font-size="11.5" font-weight="800" fill="#24212A" text-anchor="middle">${formatINR(d.value, masked)}</text>
-      <text x="${x + barW / 2}" y="${height - 12}" font-size="12" font-weight="700" fill="#6E6878" text-anchor="middle">${d.label}</text>
+      <text x="${x + barW / 2}" y="${y - 6}" font-size="11.5" font-weight="800" fill="#36454F" text-anchor="middle">${formatINR(d.value, masked)}</text>
+      <text x="${x + barW / 2}" y="${height - 12}" font-size="12" font-weight="700" fill="#5F6E78" text-anchor="middle">${d.label}</text>
     </g>`;
   }).join('');
 
@@ -120,14 +120,14 @@ export function donutChartSVG({ safeValue, growthValue, size = 210, masked = fal
   const growthLen = c - safeLen;
 
   return `<svg viewBox="0 0 ${size} ${size}" style="width:${size}px;height:${size}px;margin:0 auto;display:block;">
-    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#EFEBF3" stroke-width="24"/>
-    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#20B67A" stroke-width="24"
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#E3DDD3" stroke-width="24"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#C19A6B" stroke-width="24"
       stroke-dasharray="${safeLen.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size/2} ${size/2})"
       data-tip="Safe Bucket: ${formatINR(safeValue, masked)} (${Math.round(safePct * 100)}%)"/>
-    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#F20A83" stroke-width="24"
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#000080" stroke-width="24"
       stroke-dasharray="${growthLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-safeLen).toFixed(1)}" transform="rotate(-90 ${size/2} ${size/2})"
       data-tip="Growth Bucket: ${formatINR(growthValue, masked)} (${Math.round((1 - safePct) * 100)}%)"/>
-    <text x="${size/2}" y="${size/2 - 4}" text-anchor="middle" font-size="11" fill="#6E6878" font-weight="700">PROJECTED</text>
-    <text x="${size/2}" y="${size/2 + 16}" text-anchor="middle" font-size="17" fill="#24212A" font-weight="800">${formatINR(total, masked)}</text>
+    <text x="${size/2}" y="${size/2 - 4}" text-anchor="middle" font-size="11" fill="#5F6E78" font-weight="700">PROJECTED</text>
+    <text x="${size/2}" y="${size/2 + 16}" text-anchor="middle" font-size="17" fill="#36454F" font-weight="800">${formatINR(total, masked)}</text>
   </svg>`;
 }

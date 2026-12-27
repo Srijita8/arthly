@@ -4,15 +4,15 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: '#F5F4F7',
-        ink: '#24212A',
-        muted: '#6E6878',
-        primary: '#F20A83',
-        'primary-soft': '#FF4FA3',
-        'primary-deep': '#D90072',
-        accent: '#FF9B54',
-        success: '#20B67A',
-        border: '#E7E3EC',
+        canvas: '#FBF8F3',
+        ink: '#36454F',
+        muted: '#5F6E78',
+        primary: '#000080',
+        'primary-soft': '#1A2398',
+        'primary-deep': '#000060',
+        accent: '#C19A6B',
+        success: '#C19A6B',
+        border: '#E3DDD3',
       },
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', '"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
