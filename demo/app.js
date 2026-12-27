@@ -49,6 +49,7 @@ const ui = {
   setupError: '',
   customForm: { open: false, name: '', price: 45000, category: 'Custom Goal', error: '' },
   confirmDeleteGoalId: null,
+  mobileDashTab: 'plan', // 'plan' | 'deals' | 'protect' | 'compare'
   chat: createChatState(),
   sim: { preset: 'market-drop', shock: -15, inflation: 5, extraMonthly: 0, pauseMonths: 0 },
   toast: '',
@@ -247,7 +248,7 @@ function renderShell(innerHtml) {
   const sel = getSelectedGoal();
 
   return `
-  <div class="app-shell">
+  <div class="app-shell route-${ui.route}">
     <div class="drawer-backdrop ${ui.drawerOpen ? 'open' : ''}" data-action="toggle-drawer"></div>
     <aside class="sidebar ${ui.drawerOpen ? 'open' : ''}">
       <div>
@@ -287,19 +288,52 @@ function renderShell(innerHtml) {
 
     <div class="main-area">
       <header class="topbar">
-        <div class="flex items-center gap-3">
-          <button class="btn-icon mobile-menu-btn" data-action="toggle-drawer" aria-label="Open menu">${icon('menu', 18)}</button>
-          <div class="tagline-bar"><span class="dot-pink"></span> Don't borrow for your next big purchase. Build towards it.</div>
+        <!-- Desktop header (unchanged >= 768px) -->
+        <div class="desktop-topbar-inner">
+          <div class="flex items-center gap-3">
+            <button class="btn-icon mobile-menu-btn" data-action="toggle-drawer" aria-label="Open menu">${icon('menu', 18)}</button>
+            <div class="tagline-bar"><span class="dot-pink"></span> Don't borrow for your next big purchase. Build towards it.</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button class="btn-primary" style="padding:7px 14px;font-size:12px;" data-action="nav" data-route="catalog">${icon('plus', 14)} Choose Goal</button>
+            <button class="btn-soft" style="padding:7px 13px;font-size:12px;" data-action="toggle-mask">
+              ${icon(masked ? 'eye' : 'eyeOff', 14)} ${masked ? 'Show ₹' : 'Hide ₹'}
+            </button>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <button class="btn-primary" style="padding:7px 14px;font-size:12px;" data-action="nav" data-route="catalog">${icon('plus', 14)} Choose Goal</button>
-          <button class="btn-soft" style="padding:7px 13px;font-size:12px;" data-action="toggle-mask">
-            ${icon(masked ? 'eye' : 'eyeOff', 14)} ${masked ? 'Show ₹' : 'Hide ₹'}
+        <!-- Mobile-only header (< 768px): Logo left, Bell + Profile right -->
+        <div class="mobile-topbar-inner">
+          <button type="button" class="flex items-center gap-2" data-action="nav" data-route="dashboard" aria-label="Arthly Home">
+            <div class="brand-mark" style="width:36px;height:36px;border-radius:11px;">${icon('sparkles', 18)}</div>
+            <span style="font-size:20px;font-weight:800;letter-spacing:-0.02em;color:var(--ink);">Arthly</span>
           </button>
+          <div class="flex items-center gap-2">
+            <button type="button" class="m-top-ico" data-action="mobile-bell" aria-label="Notifications">${icon('bell', 20)}</button>
+            <button type="button" class="m-top-ico" data-action="nav" data-route="profile" aria-label="Profile">${icon('user', 20)}</button>
+          </div>
         </div>
       </header>
       <main class="content fade-in">${innerHtml}</main>
     </div>
+
+    <!-- Fixed Mobile Bottom Navigation (< 768px only) -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <button type="button" class="m-nav-item ${ui.route === 'dashboard' ? 'active' : ''}" data-action="nav" data-route="dashboard">
+        ${icon('home', 20)}<span>Home</span>
+      </button>
+      <button type="button" class="m-nav-item ${ui.route === 'goals' ? 'active' : ''}" data-action="nav" data-route="goals">
+        ${icon('target', 20)}<span>Goals</span>
+      </button>
+      <button type="button" class="m-nav-item ${(ui.route === 'catalog' || ui.route === 'setup') ? 'active' : ''}" data-action="nav" data-route="catalog">
+        ${icon('search', 20)}<span>Search</span>
+      </button>
+      <button type="button" class="m-nav-item ${ui.route === 'deals' ? 'active' : ''}" data-action="nav" data-route="deals">
+        ${icon('tag', 20)}<span>Deals</span>
+      </button>
+      <button type="button" class="m-nav-item ${ui.chat.open ? 'active' : ''}" data-action="chat-toggle">
+        ${icon('sparkles', 20)}<span>AI Chat</span>
+      </button>
+    </nav>
   </div>`;
 }
 
@@ -570,12 +604,12 @@ function renderGoalSetup() {
 
         ${ui.setupError ? `<div class="error-box">${esc(ui.setupError)}</div>` : ''}
 
-        <div class="flex flex-wrap gap-3" style="padding-top:6px;">
+        <div class="flex flex-wrap gap-3 setup-cta-bar" style="padding-top:6px;">
           <button class="btn-primary flex-1" style="padding:13px 20px;font-size:14px;" data-action="setup-create">
             ${icon('checkCircle', 17)} ${ui.setupMode === 'edit' ? 'Save Goal Changes' : 'Create Goal & Open Tracker'}
           </button>
           ${ui.setupMode === 'edit' ? `<button class="btn-danger-soft" style="padding:12px 18px;font-size:13px;" data-action="request-delete-goal" data-id="${draft.id}">${icon('trash', 15)} Delete Goal</button>` : ''}
-          <button class="btn-soft" data-action="nav" data-route="catalog">Browse Other Products</button>
+          <button class="btn-soft setup-browse-btn" data-action="nav" data-route="catalog">Browse Other Products</button>
         </div>
       </div>
 
@@ -697,8 +731,180 @@ function renderDashboard() {
     ],
   });
 
+  // ===== Mobile-only Priority Stacked Dashboard (< 768px) =====
+  const tab = ui.mobileDashTab || 'plan';
+  const initSafe = Math.round((goal.existingSavings * (goal.initialSafePct ?? 70)) / 100);
+  const initGrowth = Math.max(0, goal.existingSavings - initSafe);
+  const moSafe = Math.round((goal.monthlyContribution * (goal.monthlySafePct ?? 40)) / 100);
+  const moGrowth = Math.max(0, goal.monthlyContribution - moSafe);
+  const emiMax = Math.max(emi.totalRepayment, m.discountedTarget, 1);
+  const mEmiPct = Math.round((emi.totalRepayment / emiMax) * 100);
+  const mArthlyPct = Math.round((m.discountedTarget / emiMax) * 100);
+  const netSavedVsEmi = Math.max(0, emi.totalRepayment - Math.max(0, m.discountedTarget - Math.max(0, m.estimatedReturns)));
+
+  const mobileTabContent = tab === 'plan' ? `
+    <div class="card m-card">
+      <div class="flex items-center justify-between gap-2" style="margin-bottom:12px;">
+        <h3 style="margin:0;font-size:17px;font-weight:800;">Allocation Split</h3>
+        <span class="pill pill-neutral">${goal.initialSafePct ?? 70}% Safe · ${100 - (goal.initialSafePct ?? 70)}% Growth</span>
+      </div>
+      <div class="m-stats-2x2" style="gap:10px;">
+        <div class="m-mini-box"><div class="m-mini-lbl">Safe Lump Sum</div><div class="m-mini-val">${formatINR(initSafe, masked)}</div></div>
+        <div class="m-mini-box"><div class="m-mini-lbl">Growth Lump Sum</div><div class="m-mini-val">${formatINR(initGrowth, masked)}</div></div>
+        <div class="m-mini-box"><div class="m-mini-lbl">Safe SIP / mo</div><div class="m-mini-val">${formatINR(moSafe, masked)}</div></div>
+        <div class="m-mini-box"><div class="m-mini-lbl">Growth SIP / mo</div><div class="m-mini-val">${formatINR(moGrowth, masked)}</div></div>
+      </div>
+      <p class="muted" style="font-size:14px;margin:12px 0 0;line-height:1.45;">
+        Glidepath automatically shifts savings toward safer liquid/debt funds in the last 6 months before purchase.
+      </p>
+      <details class="m-details">
+        <summary>View Details</summary>
+        <div style="margin-top:12px;">
+          <div class="chart-wrap">${growthChart}</div>
+          <div class="kv-list" style="font-size:14px;">
+            <div class="kv-row"><span class="muted">Personal Deposits</span><strong>${formatINR(m.totalInvested, masked)}</strong></div>
+            <div class="kv-row"><span class="muted">Est. Returns (non-guaranteed)</span><strong class="text-success">+${formatINR(m.estimatedReturns, masked)}</strong></div>
+            <div class="kv-row"><span class="muted">Projected Corpus</span><strong class="text-primary">${formatINR(m.projectedCorpus, masked)}</strong></div>
+          </div>
+          <button class="btn-soft w-full" style="margin-top:12px;" data-action="nav" data-route="allocation">Edit Allocation Split</button>
+        </div>
+      </details>
+    </div>` : tab === 'deals' ? `
+    <div class="m-deals-stack">
+      ${deals.map((d) => {
+        const applied = goal.appliedDealId === d.id;
+        return `<div class="card m-card ${d.isBest ? 'm-best-deal' : ''}">
+          <div class="flex items-center justify-between gap-2">
+            <span style="font-size:15px;font-weight:800;">${esc(d.source)}</span>
+            ${d.isBest ? `<span class="pill pill-green">Best Deal</span>` : `<span class="pill pill-neutral">-${d.discountPct}%</span>`}
+          </div>
+          <div class="flex items-baseline gap-2" style="margin-top:8px;">
+            <span style="font-size:22px;font-weight:800;">${formatINR(d.price, masked)}</span>
+            <span class="mrp-strike">${formatINR(d.mrp, masked)}</span>
+          </div>
+          <div class="text-success font-bold" style="font-size:14px;margin:4px 0 12px;">Save ${formatINR(d.discount, masked)}</div>
+          <button type="button" class="${applied ? 'btn-soft' : 'btn-primary'} w-full" data-action="apply-deal" data-id="${d.id}" data-ctx="live">
+            ${applied ? `${icon('check', 16)} Applied to Goal` : 'Apply Deal'}
+          </button>
+        </div>`;
+      }).join('')}
+    </div>` : tab === 'protect' ? `
+    <div class="card m-card space-y-sm">
+      <div class="flex items-center justify-between">
+        <h3 style="margin:0;font-size:17px;font-weight:800;">Protector AI Status</h3>
+        <span class="pill ${goal.holidayMode ? 'pill-orange' : 'pill-green'}">${goal.holidayMode ? 'Holiday ON' : prob.band}</span>
+      </div>
+      <div class="m-stats-2x2" style="gap:10px;">
+        <div class="m-mini-box"><div class="m-mini-lbl">Equity Exposure</div><div class="m-mini-val">${100 - (goal.monthlySafePct ?? 40)}%</div></div>
+        <div class="m-mini-box"><div class="m-mini-lbl">Glidepath</div><div class="m-mini-val">${m.monthsRemaining <= 6 ? 'Active' : 'In 6 mo'}</div></div>
+      </div>
+      <div class="flex flex-col gap-2">
+        <button type="button" class="btn-soft w-full" data-action="chat-holiday-toggle">${goal.holidayMode ? 'Disable Holiday Mode' : 'Enable Holiday Mode'}</button>
+        <button type="button" class="btn-soft w-full" data-action="chat-autoprotect-toggle">Auto-Protect: ${goal.autoProtect !== false ? 'ON' : 'OFF'}</button>
+        <button type="button" class="btn-primary w-full" data-action="apply-glidepath">Shift to Safe Mode</button>
+      </div>
+      <details class="m-details">
+        <summary>Test Market Scenarios</summary>
+        <div class="flex flex-col gap-2" style="margin-top:10px;">
+          <button type="button" class="btn-soft w-full" data-action="nav" data-route="simulator">Market falls 15%</button>
+          <button type="button" class="btn-soft w-full" data-action="nav" data-route="simulator">Market rises 25%</button>
+          <button type="button" class="btn-soft w-full" data-action="nav" data-route="simulator">Inflation jumps to 10%</button>
+        </div>
+      </details>
+    </div>` : `
+    <div class="card m-card space-y-sm">
+      <div class="flex items-center justify-between">
+        <h3 style="margin:0;font-size:17px;font-weight:800;">EMI vs Arthly</h3>
+        <span class="pill pill-green">Save ${formatINR(netSavedVsEmi, masked)}</span>
+      </div>
+      <div>
+        <div class="flex justify-between" style="font-size:14px;font-weight:700;margin-bottom:6px;">
+          <span>Traditional EMI</span><span>${formatINR(emi.totalRepayment, masked)}</span>
+        </div>
+        <div class="compare-bar-track" style="height:18px;"><div class="compare-bar-fill emi" style="width:${mEmiPct}%;"></div></div>
+      </div>
+      <div>
+        <div class="flex justify-between" style="font-size:14px;font-weight:700;margin-bottom:6px;">
+          <span>Arthly Goal</span><span>${formatINR(m.discountedTarget, masked)}</span>
+        </div>
+        <div class="compare-bar-track" style="height:18px;"><div class="compare-bar-fill arthly" style="width:${mArthlyPct}%;"></div></div>
+      </div>
+      <details class="m-details">
+        <summary>View Details</summary>
+        <div class="kv-list" style="font-size:14px;margin-top:10px;">
+          <div class="kv-row"><span class="muted">Monthly EMI</span><strong>${formatINR(emi.monthlyEmi, masked)}/mo</strong></div>
+          <div class="kv-row"><span class="muted">Loan Interest Paid</span><strong class="text-accent">+${formatINR(emi.totalInterest, masked)}</strong></div>
+          <div class="kv-row"><span class="muted">Arthly Deposits</span><strong>${formatINR(m.totalInvested, masked)}</strong></div>
+          <div class="kv-row"><span class="muted">Est. Returns (non-guaranteed)</span><strong class="text-success">+${formatINR(m.estimatedReturns, masked)}</strong></div>
+        </div>
+      </details>
+    </div>`;
+
+  const mobileDashHtml = `
+  <div class="mobile-only mobile-dash">
+    <!-- SECTION 1: HERO GOAL CARD -->
+    <section class="card m-hero-card">
+      <div class="m-hero-img">${imgTag(goal.image, gName, goal.category)}</div>
+      <div class="flex items-center justify-between gap-3" style="margin-top:12px;">
+        <div class="min-w-0 flex-1">
+          <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;">${esc(goal.category)}</div>
+          <h1 style="margin:2px 0 4px;font-size:20px;font-weight:800;line-height:1.25;">${esc(gName)}</h1>
+          <div style="font-size:14px;font-weight:700;color:var(--ink);">${formatINR(goal.existingSavings, masked)} saved of ${formatINR(m.discountedTarget, masked)}</div>
+          <div class="muted" style="font-size:13px;font-weight:600;margin-top:2px;">${m.monthsRemaining} months left · ${m.completionPct.toFixed(0)}% funded</div>
+        </div>
+        <div style="flex-shrink:0;">${probabilityRingSVG(prob, 78)}</div>
+      </div>
+      <div class="progress-track" style="margin:12px 0;"><div class="progress-fill" style="width:${m.completionPct}%;"></div></div>
+      <button type="button" class="btn-primary w-full" data-action="edit-goal" data-id="${goal.id}">Add Money / Edit SIP</button>
+    </section>
+
+    <!-- SECTION 2: QUICK STATS (2x2 GRID ONLY) -->
+    <section class="m-stats-2x2" aria-label="Quick Stats">
+      <div class="card m-stat-card"><div class="m-stat-val">${formatINR(goal.monthlyContribution, masked)}</div><div class="m-stat-lbl">Monthly SIP</div></div>
+      <div class="card m-stat-card"><div class="m-stat-val">${m.nextSipDate}</div><div class="m-stat-lbl">Next SIP Date</div></div>
+      <div class="card m-stat-card"><div class="m-stat-val">${formatINR(m.discountedTarget, masked)}</div><div class="m-stat-lbl">Future Price</div></div>
+      <div class="card m-stat-card"><div class="m-stat-val text-success">${formatINR(emi.totalInterest, masked)}</div><div class="m-stat-lbl">Interest Saved vs EMI</div></div>
+    </section>
+
+    <!-- SECTION 3: STICKY TABS -->
+    <div class="m-sticky-tabs" role="tablist" aria-label="Goal sections">
+      ${[['plan', 'Plan'], ['deals', 'Deals'], ['protect', 'Protect'], ['compare', 'Compare']].map(([id, lbl]) => `
+        <button type="button" class="m-dash-tab ${tab === id ? 'active' : ''}" data-action="mobile-dash-tab" data-tab="${id}">${lbl}</button>
+      `).join('')}
+    </div>
+    <section class="m-tab-panel">${mobileTabContent}</section>
+
+    <!-- SECTION 4: SINGLE AI INSIGHT CARD -->
+    <section class="card m-card m-insight-card">
+      <div class="flex items-start gap-3">
+        <div class="alert-icon" style="background:#feeef2;color:#d63657;">${icon('sparkles', 20)}</div>
+        <div class="flex-1 min-w-0">
+          <div style="font-size:15px;font-weight:800;">Deal Hunter: Price dropped ${formatINR(bestDeal?.discount || 0, masked)}</div>
+          <div class="muted" style="font-size:14px;margin-top:3px;">${bestDeal ? `${esc(bestDeal.source)} has ${esc(gName)} at ${formatINR(bestDeal.price, masked)}.` : `Tap below to inspect deals and tips for ${esc(gName)}.`}</div>
+        </div>
+      </div>
+      <button type="button" class="btn-primary w-full" style="margin-top:12px;" data-action="mobile-open-ai" data-agent="deals">Ask Arthly AI</button>
+    </section>
+
+    <!-- Collapsible secondary details (nothing removed) -->
+    <details class="card m-card m-details-outer">
+      <summary>View Details (Mini Goals &amp; Example Story)</summary>
+      <div class="space-y-sm" style="margin-top:14px;">
+        ${ui.account.miniGoals.map((mg) => {
+          const pct = Math.min(100, Math.round((mg.savedAmount / mg.targetAmount) * 100));
+          return `<div style="background:var(--surface-soft);border-radius:12px;padding:12px;">
+            <div class="flex justify-between" style="font-size:14px;font-weight:700;"><span>${esc(mg.title)}</span><span>${pct}%</span></div>
+            <div class="progress-track sm" style="margin-top:8px;"><div class="progress-fill ${mg.completed ? 'green' : ''}" style="width:${pct}%;"></div></div>
+          </div>`;
+        }).join('')}
+        <div style="padding-top:8px;">${aaravStoryHtml}</div>
+      </div>
+    </details>
+  </div>`;
+
   return `
-  <div class="space-y">
+  ${mobileDashHtml}
+  <div class="space-y desktop-only">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <div class="eyebrow">Goal Tracker · ${esc(goal.category)}</div>
@@ -1400,7 +1606,7 @@ function render() {
     app.innerHTML =
       renderShell(view) +
       renderDeleteConfirmModal() +
-      renderChatbot(ui.chat, getSelectedGoal(), ui.account.profile) +
+      (ui.route === 'setup' && !ui.chat.open ? '' : renderChatbot(ui.chat, getSelectedGoal(), ui.account.profile)) +
       (ui.toast ? `<div class="toast">${icon('checkCircle', 16)} ${esc(ui.toast)}</div>` : '');
   }
 }
@@ -1594,6 +1800,18 @@ app.addEventListener('click', (e) => {
     ui.route = 'dashboard';
     ui.chat = createChatState();
     showToast('Demo data reset.');
+  } else if (a === 'mobile-dash-tab') {
+    ui.mobileDashTab = el.dataset.tab;
+    render();
+  } else if (a === 'mobile-open-ai') {
+    ui.chat.activeAgent = el.dataset.agent || 'planner';
+    ui.chat.open = true;
+    render();
+    scrollChatBottom();
+  } else if (a === 'mobile-bell') {
+    const g = getSelectedGoal();
+    const bd = g ? getDealsForGoal(g)[0] : null;
+    showToast(bd ? `Deal Hunter: ${bd.source} dropped ${formatINR(bd.discount)}!` : 'All goals monitored by Arthly AI.');
   } else if (a === 'chat-toggle') {
     ui.chat.open = !ui.chat.open;
     render();
