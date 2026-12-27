@@ -1,13 +1,19 @@
-export type GoalCategory =
-  | 'bike'
-  | 'laptop'
-  | 'vacation'
-  | 'wedding'
-  | 'education'
-  | 'custom';
+export type CatalogCategory =
+  | 'Vehicles'
+  | 'Phones'
+  | 'Laptops'
+  | 'Home Appliances'
+  | 'Digital Appliances'
+  | 'Furniture'
+  | 'Travel'
+  | 'Wedding'
+  | 'Education'
+  | 'Custom Goal';
 
 export type NavRoute =
   | 'dashboard'
+  | 'catalog'
+  | 'setup'
   | 'goals'
   | 'allocation'
   | 'protector'
@@ -17,13 +23,42 @@ export type NavRoute =
 
 export type RiskComfort = 'conservative' | 'balanced' | 'growth';
 
+export interface ProductDeal {
+  id: string;
+  source: string;
+  price: number;
+  mrp: number;
+  discount: number;
+  discountPct: number;
+  note: string;
+  validTill: string;
+  isBest: boolean;
+}
+
+export interface CatalogProduct {
+  id: string;
+  name: string;
+  brand: string;
+  category: CatalogCategory;
+  mrp: number;
+  currentPrice: number;
+  dealPrice: number;
+  dealSource: string;
+  dealDiscount: number;
+  discountPct: number;
+  image: string;
+  defaultMonths: number;
+  subtitle?: string;
+  deals: ProductDeal[];
+}
+
 export interface FinancialAssumptions {
-  inflationRate: number; // e.g. 0.06
-  safeReturn: number; // e.g. 0.07
-  growthReturn: number; // e.g. 0.11
-  emiInterestRate: number; // e.g. 0.12
-  emiMonths: number; // e.g. 24
-  emiDownPaymentPct: number; // e.g. 0.15
+  inflationRate: number; // default 0.05 (5%)
+  safeReturn: number;
+  growthReturn: number;
+  emiInterestRate: number;
+  emiMonths: number;
+  emiDownPaymentPct: number;
 }
 
 export interface NotificationSettings {
@@ -31,12 +66,10 @@ export interface NotificationSettings {
   marketRiskAlerts: boolean;
   glidepathReminders: boolean;
   dealAlerts: boolean;
-  weeklyDigest: boolean;
 }
 
 export interface PrivacySettings {
   hideBalances: boolean;
-  analyticsOptIn: boolean;
   showCityOffers: boolean;
 }
 
@@ -57,40 +90,35 @@ export interface UserProfile {
   createdAt: string;
 }
 
-export interface Goal {
+export interface SelectedGoal {
   id: string;
+  productId?: string;
+  name: string;
   title: string;
-  category: GoalCategory;
+  brand: string;
+  category: CatalogCategory;
+  image: string;
+  imageUrl: string;
+  mrp: number;
   currentPrice: number;
-  targetDate: string; // YYYY-MM-DD
+  dealPrice: number;
+  dealSource: string;
+  dealDiscount: number;
+  appliedDealId?: string | null;
+  appliedDiscount: number;
+  targetMonths: number;
+  targetDate: string;
   existingSavings: number;
   monthlyContribution: number;
   inflationRate: number;
-  initialSafePct: number; // 0..100
-  monthlySafePct: number; // 0..100
-  appliedDiscount: number;
-  appliedDealId?: string | null;
-  imageUrl: string;
+  initialSafePct: number;
+  monthlySafePct: number;
   emiDownPayment?: number;
   emiInterestRate?: number;
   emiMonths?: number;
-  notes?: string;
 }
 
-export interface DealOffer {
-  id: string;
-  category: GoalCategory;
-  title: string;
-  type: 'dealer' | 'festive' | 'alternative' | 'preowned';
-  city: string;
-  dealerName: string;
-  originalPrice: number;
-  discountedPrice: number;
-  validUntil: string;
-  highlight: string;
-  badge: string;
-  imageUrl: string;
-}
+export type Goal = SelectedGoal;
 
 export interface MiniGoal {
   id: string;
@@ -116,6 +144,7 @@ export interface ProjectionPoint {
 export interface GoalMetrics {
   monthsRemaining: number;
   yearsRemaining: number;
+  effectiveNowPrice: number;
   futureGoalPrice: number;
   discountedTarget: number;
   totalInvested: number;
@@ -124,10 +153,11 @@ export interface GoalMetrics {
   projectedCorpus: number;
   estimatedReturns: number;
   blendedReturn: number;
-  gap: number; // positive = shortfall, negative = surplus
+  gap: number;
   completionPct: number;
   requiredMonthlySip: number;
   estimatedAchievementDate: string;
+  nextSipDate: string;
   projection: ProjectionPoint[];
 }
 
@@ -143,7 +173,7 @@ export interface EmiBreakdown {
 }
 
 export interface ProbabilityResult {
-  score: number; // 5..98 illustrative score
+  score: number;
   band: 'Strong' | 'On Track' | 'Watchlist' | 'At Risk';
   factors: Array<{
     label: string;
@@ -158,7 +188,7 @@ export interface WhatIfScenario {
   code: string;
   name: string;
   subtitle: string;
-  marketShockPct: number; // e.g. -15 or +25 applied to growth bucket
+  marketShockPct: number;
   inflationOverride?: number;
   salaryIncreaseMonthly?: number;
   incomePauseMonths?: number;
@@ -166,7 +196,8 @@ export interface WhatIfScenario {
 
 export interface UserAccountState {
   profile: UserProfile;
-  goals: Goal[];
+  goals: SelectedGoal[];
   miniGoals: MiniGoal[];
+  selectedGoalId: string;
   activeGoalId: string;
 }

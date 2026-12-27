@@ -1,10 +1,14 @@
 import { icon } from './icons.js';
 import {
-  addMonthsIso, buildSixMonthGlidepath, calcFutureGoalPrice, calcRequiredMonthlySip,
+  addMonthsIso, buildSixMonthGlidepath, calcFutureGoalPrice,
   calculateEmiBreakdown, calculateGoalMetrics, calculateProbabilityScore,
-  formatDateFull, formatDateShort, formatINR, monthsBetweenNowAnd,
+  clamp, formatDateFull, formatINR,
 } from './finance.js';
-import { CATEGORY_META, INDIAN_CITIES, SIMULATED_DEALS, WHAT_IF_SCENARIOS } from './seed.js';
+import {
+  CATALOG_CATEGORIES, CATEGORY_ICON, PRODUCT_CATALOG,
+  createGoalFromProduct, fallbackImageFor, getDealsForGoal,
+} from './catalog.js';
+import { AARAV_STORY, INDIAN_CITIES, WHAT_IF_SCENARIOS } from './seed.js';
 import {
   getSessionAccount, loginAsDemo, loginWithEmail, logoutAccount,
   resetDemoAccount, saveAccountState, signupWithEmail,
@@ -16,6 +20,7 @@ const tipEl = document.getElementById('chart-tooltip');
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', ico: 'dashboard' },
+  { id: 'catalog', label: 'Choose Your Goal', ico: 'grid' },
   { id: 'goals', label: 'My Goals', ico: 'target' },
   { id: 'allocation', label: 'Allocation Planner', ico: 'pie' },
   { id: 'protector', label: 'Goal Protector', ico: 'shield' },
@@ -24,7 +29,8 @@ const NAV_ITEMS = [
   { id: 'profile', label: 'Profile', ico: 'user' },
 ];
 
-// App UI state
+// Single Global App State
+// selectedGoal ALWAYS drives every screen (Dashboard, Goal Setup, My Goals, Allocation, Protector, Deal Hunter, Simulator)
 const ui = {
   account: getSessionAccount(),
   route: 'dashboard',
@@ -32,11 +38,16 @@ const ui = {
   authMode: 'login',
   authError: '',
   onboardStep: 1,
-  onboard: { salary: 35000, savings: 40000, capacity: 3000, city: 'Indore', category: 'bike', price: 130000 },
-  modal: null, // null | { mode: 'new' | 'edit', goal: {...} }
-  modalError: '',
-  dealFilter: 'all',
-  sim: { preset: 'market-drop', shock: -15, inflation: 6, extraMonthly: 0, pauseMonths: 0 },
+  onboard: { salary: 55000, savings: 25000, capacity: 6000, city: 'Bengaluru' },
+  // Product Catalog search & filter
+  catalogQuery: '',
+  catalogCategory: 'All',
+  // Selected Product / Draft Goal being configured on Goal Setup page
+  setupDraft: null, // goal object
+  setupMode: 'create', // 'create' | 'edit'
+  setupError: '',
+  customForm: { open: false, name: '', price: 45000, category: 'Custom Goal', error: '' },
+  sim: { preset: 'market-drop', shock: -15, inflation: 5, extraMonthly: 0, pauseMonths: 0 },
   toast: '',
 };
 
@@ -45,7 +56,16 @@ function showToast(msg) {
   ui.toast = msg;
   render();
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { ui.toast = ''; render(); }, 2400);
+  toastTimer = setTimeout(() => { ui.toast = ''; render(); }, 2500);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function imgTag(src, alt, category, extraStyle = '') {
+  const fb = fallbackImageFor(category, alt);
+  return `<img src="${esc(src || fb)}" alt="${esc(alt)}" data-fb="${esc(fb)}" style="${extraStyle}" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.onerror=null;this.src=this.dataset.fb;}" loading="lazy" />`;
 }
 
 function commit(nextAccount) {
@@ -53,17 +73,62 @@ function commit(nextAccount) {
   saveAccountState(nextAccount);
 }
 
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/**
+ * Single source of truth for the currently selected goal across the entire app.
+ */
+function getSelectedGoal() {
+  if (!ui.account || !ui.account.goals.length) return null;
+  const sid = ui.account.selectedGoalId || ui.account.activeGoalId;
+  return ui.account.goals.find((g) => g.id === sid) || ui.account.goals[0];
 }
 
-function getActiveGoal() {
-  if (!ui.account || !ui.account.goals.length) return null;
-  return ui.account.goals.find((g) => g.id === ui.account.activeGoalId) || ui.account.goals[0];
+function selectGoalGlobally(goalId) {
+  if (!ui.account) return;
+  const g = ui.account.goals.find((x) => x.id === goalId);
+  if (!g) return;
+  ui.sim.inflation = Math.round((g.inflationRate ?? 0.05) * 100);
+  commit({ ...ui.account, selectedGoalId: g.id, activeGoalId: g.id });
+}
+
+function updateGoalRecord(updated) {
+  if (!ui.account) return;
+  const exists = ui.account.goals.some((x) => x.id === updated.id);
+  const goals = exists
+    ? ui.account.goals.map((x) => (x.id === updated.id ? updated : x))
+    : [updated, ...ui.account.goals];
+  commit({
+    ...ui.account,
+    goals,
+    selectedGoalId: updated.id,
+    activeGoalId: updated.id,
+  });
+}
+
+function openSetupForProduct(product) {
+  const p = ui.account?.profile;
+  const draft = createGoalFromProduct(product, {
+    existingSavings: Math.min(product.mrp, p?.currentSavings ? Math.round(p.currentSavings * 0.5) : Math.round(product.mrp * 0.15)),
+    inflationRate: p?.assumptions?.inflationRate ?? 0.05,
+  });
+  ui.setupDraft = draft;
+  ui.setupMode = 'create';
+  ui.setupError = '';
+  ui.route = 'setup';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  render();
+}
+
+function openSetupForExistingGoal(goal) {
+  ui.setupDraft = { ...goal };
+  ui.setupMode = 'edit';
+  ui.setupError = '';
+  ui.route = 'setup';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  render();
 }
 
 // ==========================================
-// AUTH & ONBOARDING VIEWS
+// AUTH & ONBOARDING
 // ==========================================
 function renderAuth() {
   const isLogin = ui.authMode === 'login';
@@ -81,17 +146,17 @@ function renderAuth() {
         <span class="pill" style="background:rgba(255,255,255,0.12);color:#ff8bc2;">Built for young Indian professionals (21–28)</span>
         <h1>Don't borrow for your next big purchase. Build towards it.</h1>
         <p style="font-size:14.5px;line-height:1.6;color:rgba(255,255,255,0.76);">
-          Plan bikes, laptops, and travel without EMIs or personal loans. Split savings across Safe and Growth buckets, spot city deals, and stress-test every scenario.
+          Choose any goal — laptops, phones, appliances, furniture, vehicles, travel, and more. Compare EMI vs Arthly, grab the best deal, and buy paid in full.
         </p>
         <div class="grid grid-3 gap-3" style="margin-top:24px;">
-          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#ff8bc2;">₹0</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">EMI interest paid</div></div>
-          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#6ee7b7;">9%</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Blended assumption</div></div>
-          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#fdba74;">&lt;30s</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Goal setup</div></div>
+          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#ff8bc2;">36+</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Catalog products</div></div>
+          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#6ee7b7;">₹0</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">EMI interest paid</div></div>
+          <div class="auth-hero-stat"><div style="font-size:20px;font-weight:800;color:#fdba74;">3 Deals</div><div style="font-size:11px;color:rgba(255,255,255,0.72);">Matched per goal</div></div>
         </div>
       </div>
       <div class="flex items-center gap-2" style="font-size:12px;color:rgba(255,255,255,0.65);">
         <span style="color:#6ee7b7;">${icon('shield', 16)}</span>
-        Prototype demo · Simulated data only · Never asks for bank credentials
+        Prototype demo · Simulated prices &amp; deals · Zero bank credentials
       </div>
     </section>
 
@@ -102,22 +167,22 @@ function renderAuth() {
           <button class="seg-tab ${!isLogin ? 'active' : ''}" data-action="auth-mode" data-mode="signup">Sign up</button>
         </div>
         <h2 style="margin:0;font-size:24px;font-weight:800;">${isLogin ? 'Welcome back' : 'Create your account'}</h2>
-        <p class="page-sub" style="margin-bottom:20px;">${isLogin ? 'Sign in with email or launch Aarav’s pre-loaded demo.' : 'Start your first debt-free goal in under 30 seconds.'}</p>
+        <p class="page-sub" style="margin-bottom:20px;">${isLogin ? 'Sign in with email or launch the interactive demo instantly.' : 'Pick your first goal in under 30 seconds.'}</p>
 
         <form id="auth-form" class="space-y-sm">
-          ${!isLogin ? `<div class="field"><label>Full Name</label><input class="input" name="name" placeholder="Aarav Sharma" required /></div>` : ''}
-          <div class="field"><label>Email Address</label><input class="input" type="email" name="email" placeholder="aarav@arthly.demo" required /></div>
+          ${!isLogin ? `<div class="field"><label>Full Name</label><input class="input" name="name" placeholder="Your name" required /></div>` : ''}
+          <div class="field"><label>Email Address</label><input class="input" type="email" name="email" placeholder="demo@arthly.app" required /></div>
           <div class="field"><label>Password</label><input class="input" type="password" name="password" placeholder="••••••••" required /></div>
           ${ui.authError ? `<div class="error-box">${esc(ui.authError)}</div>` : ''}
           <button type="submit" class="btn-primary w-full" style="padding:12px;margin-top:6px;">${isLogin ? 'Log in to Arthly' : 'Create Account'}</button>
         </form>
 
         <div class="flex items-center gap-3 muted" style="font-size:11px;font-weight:700;text-transform:uppercase;margin:18px 0;">
-          <span style="flex:1;height:1px;background:var(--border);"></span>or explore demo<span style="flex:1;height:1px;background:var(--border);"></span>
+          <span style="flex:1;height:1px;background:var(--border);"></span>or explore instantly<span style="flex:1;height:1px;background:var(--border);"></span>
         </div>
 
-        <button class="btn-pink-outline w-full" data-action="demo-login">${icon('sparkles', 16)} Continue as Aarav (Indore · ₹35k/mo)</button>
-        <p class="muted text-center" style="font-size:11px;margin-top:10px;">Demo login: <code>aarav@arthly.demo</code> / <code>arthly123</code></p>
+        <button class="btn-pink-outline w-full" data-action="demo-login">${icon('sparkles', 16)} Launch Interactive Demo</button>
+        <p class="muted text-center" style="font-size:11px;margin-top:10px;">Demo login: <code>demo@arthly.app</code> / <code>arthly123</code></p>
       </div>
     </section>
   </div>`;
@@ -128,52 +193,36 @@ function renderOnboarding() {
   const o = ui.onboard;
   return `
   <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;">
-    <div class="card fade-in" style="width:100%;max-width:580px;padding:30px;">
+    <div class="card fade-in" style="width:100%;max-width:560px;padding:30px;">
       <div class="flex items-center justify-between" style="margin-bottom:18px;">
         <div class="flex items-center gap-2">
           <div class="brand-mark" style="width:36px;height:36px;">${icon('sparkles', 17)}</div>
           <span style="font-size:17px;font-weight:800;">Arthly Quick Setup</span>
         </div>
-        <span class="pill pill-pink">Step ${s} of 3 · &lt;30s</span>
+        <span class="pill pill-pink">Step ${s} of 2 · &lt;30s</span>
       </div>
       <div class="flex gap-2" style="margin-bottom:24px;">
-        ${[1, 2, 3].map((n) => `<div style="flex:1;height:6px;border-radius:9999px;background:${n <= s ? 'var(--primary)' : '#EDE9F2'};"></div>`).join('')}
+        ${[1, 2].map((n) => `<div style="flex:1;height:6px;border-radius:9999px;background:${n <= s ? 'var(--primary)' : '#EDE9F2'};"></div>`).join('')}
       </div>
 
       ${s === 1 ? `
-        <h2 class="page-title" style="font-size:22px;">Hey ${esc(ui.account.profile.name)}, let's size your saving power.</h2>
-        <p class="page-sub" style="margin-bottom:18px;">No bank credentials needed. Approximate numbers are plenty to start.</p>
+        <h2 class="page-title" style="font-size:22px;">Hey ${esc(ui.account.profile.name)}, size your saving power.</h2>
+        <p class="page-sub" style="margin-bottom:18px;">No bank login needed. Approximate numbers are plenty.</p>
         <div class="grid grid-2 gap-4">
           <div class="field" style="grid-column:span 2;"><label>Monthly Salary (₹)</label><input class="input" type="number" id="ob-salary" value="${o.salary}" /></div>
           <div class="field"><label>Current Savings (₹)</label><input class="input" type="number" id="ob-savings" value="${o.savings}" /></div>
           <div class="field"><label>Monthly Saving Capacity (₹)</label><input class="input" type="number" id="ob-capacity" value="${o.capacity}" /></div>
         </div>
         <button class="btn-primary w-full" style="margin-top:22px;padding:12px;" data-action="ob-next" data-step="2">Continue ${icon('arrowRight', 15)}</button>
-      ` : s === 2 ? `
-        <h2 class="page-title" style="font-size:22px;">Which city are you in?</h2>
-        <p class="page-sub" style="margin-bottom:18px;">Used to surface simulated local dealer discounts and festive offers.</p>
+      ` : `
+        <h2 class="page-title" style="font-size:22px;">Where are you based?</h2>
+        <p class="page-sub" style="margin-bottom:18px;">Next, you'll pick any product from the Arthly catalog as your first goal.</p>
         <div class="grid grid-4 gap-2">
           ${INDIAN_CITIES.map((c) => `<button class="btn-chip ${o.city === c ? 'active' : ''}" data-action="ob-city" data-city="${c}">${c}</button>`).join('')}
         </div>
         <div class="flex gap-3" style="margin-top:22px;">
           <button class="btn-soft" data-action="ob-next" data-step="1">Back</button>
-          <button class="btn-primary flex-1" data-action="ob-next" data-step="3">Next: Pick Goal ${icon('arrowRight', 15)}</button>
-        </div>
-      ` : `
-        <h2 class="page-title" style="font-size:22px;">Pick your first paid-in-full goal</h2>
-        <p class="page-sub" style="margin-bottom:16px;">Choose a category and approximate current price.</p>
-        <div class="grid grid-3 gap-3">
-          ${Object.entries(CATEGORY_META).map(([key, meta]) => `
-            <button class="cat-tile ${o.category === key ? 'active' : ''}" data-action="ob-cat" data-cat="${key}">
-              <img src="${meta.image}" alt="${meta.label}" style="height:70px;" />
-              <div style="font-size:12px;font-weight:800;margin-top:6px;">${meta.label}</div>
-              <div class="muted" style="font-size:11px;">~${formatINR(meta.defaultPrice)}</div>
-            </button>`).join('')}
-        </div>
-        <div class="field" style="margin-top:16px;"><label>Target Current Price (₹)</label><input class="input" type="number" id="ob-price" value="${o.price}" /></div>
-        <div class="flex gap-3" style="margin-top:20px;">
-          <button class="btn-soft" data-action="ob-next" data-step="2">Back</button>
-          <button class="btn-primary flex-1" data-action="ob-finish">${icon('checkCircle', 16)} Launch My Dashboard</button>
+          <button class="btn-primary flex-1" data-action="ob-finish">${icon('grid', 15)} Choose Your First Goal</button>
         </div>
       `}
     </div>
@@ -181,12 +230,13 @@ function renderOnboarding() {
 }
 
 // ==========================================
-// MAIN SHELL + 7 VIEWS
+// SHELL
 // ==========================================
 function renderShell(innerHtml) {
   const p = ui.account.profile;
   const initials = p.name.split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase();
   const masked = p.privacy.hideBalances;
+  const sel = getSelectedGoal();
 
   return `
   <div class="app-shell">
@@ -202,19 +252,20 @@ function renderShell(innerHtml) {
         </button>
         <nav class="nav-list">
           ${NAV_ITEMS.map((item) => `
-            <button class="nav-item ${ui.route === item.id ? 'active' : ''}" data-action="nav" data-route="${item.id}">
+            <button class="nav-item ${(ui.route === item.id || (ui.route === 'setup' && item.id === 'catalog')) ? 'active' : ''}" data-action="nav" data-route="${item.id}">
               ${icon(item.ico, 18)} <span>${item.label}</span>
             </button>`).join('')}
         </nav>
       </div>
       <div class="space-y-sm" style="border-top:1px solid var(--border);padding-top:14px;">
-        <div style="background:var(--bg);border-radius:14px;padding:10px 12px;">
-          <div class="flex items-center justify-between" style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:var(--muted);">
-            <span>Prototype Mode</span>
-            <span class="pill pill-green" style="padding:2px 7px;font-size:10px;">Local DB</span>
+        ${sel ? `
+        <div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:9px 11px;display:flex;align-items:center;gap:9px;">
+          <div style="width:36px;height:36px;border-radius:10px;overflow:hidden;flex-shrink:0;background:var(--bg);">${imgTag(sel.image, sel.name, sel.category, 'width:100%;height:100%;object-fit:cover;')}</div>
+          <div class="min-w-0 flex-1">
+            <div style="font-size:10px;font-weight:800;color:var(--primary);text-transform:uppercase;">Selected Goal</div>
+            <div class="truncate font-bold" style="font-size:12px;">${esc(sel.name || sel.title)}</div>
           </div>
-          <div class="muted" style="font-size:11px;margin-top:4px;line-height:1.4;">Simulated returns &amp; mock offers. Zero real investments or bank links.</div>
-        </div>
+        </div>` : ''}
         <div class="flex items-center gap-2" style="background:#fff;padding:8px 10px;border-radius:14px;box-shadow:0 2px 6px rgba(36,33,42,0.04);">
           <div style="width:34px;height:34px;border-radius:11px;background:#fce7f3;color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;">${esc(initials)}</div>
           <div class="flex-1 min-w-0">
@@ -233,6 +284,7 @@ function renderShell(innerHtml) {
           <div class="tagline-bar"><span class="dot-pink"></span> Don't borrow for your next big purchase. Build towards it.</div>
         </div>
         <div class="flex items-center gap-2">
+          <button class="btn-primary" style="padding:7px 14px;font-size:12px;" data-action="nav" data-route="catalog">${icon('plus', 14)} Choose Goal</button>
           <button class="btn-soft" style="padding:7px 13px;font-size:12px;" data-action="toggle-mask">
             ${icon(masked ? 'eye' : 'eyeOff', 14)} ${masked ? 'Show ₹' : 'Hide ₹'}
           </button>
@@ -243,24 +295,384 @@ function renderShell(innerHtml) {
   </div>`;
 }
 
+// ==========================================
+// REUSABLE: DEAL HUNTER AI 3-DEAL STRIP
+// ==========================================
+function renderDealAiSection(goal, masked, opts = { compact: false, context: 'setup' }) {
+  if (!goal) return '';
+  const deals = getDealsForGoal(goal);
+  const name = goal.name || goal.title;
+  return `
+  <div class="card">
+    <div class="flex flex-wrap items-center justify-between gap-2" style="margin-bottom:14px;">
+      <div>
+        <span class="pill pill-orange">${icon('sparkles', 12)} Deal Hunter AI found</span>
+        <h3 class="section-title" style="margin-top:6px;">3 live-style offers for ${esc(name)}</h3>
+        <p class="page-sub" style="font-size:12px;">Simulated deals matched strictly to <strong>${esc(name)}</strong>. Applying one lowers your goal price and recalculates SIP instantly.</p>
+      </div>
+      ${goal.appliedDealId ? `<button class="btn-soft" style="padding:6px 12px;font-size:11.5px;" data-action="remove-deal" data-ctx="${opts.context}">Remove applied deal</button>` : ''}
+    </div>
+    <div class="deal-ai-grid">
+      ${deals.map((d) => {
+        const isApplied = goal.appliedDealId === d.id;
+        return `<div class="deal-ai-card ${d.isBest ? 'best' : ''} ${isApplied ? 'applied' : ''}">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-extrabold" style="font-size:13.5px;">${esc(d.source)}</span>
+              ${d.isBest ? `<span class="pill pill-green" style="padding:2px 8px;font-size:10px;">Best Deal</span>` : `<span class="pill pill-neutral" style="padding:2px 8px;font-size:10px;">-${d.discountPct}%</span>`}
+            </div>
+            <div class="flex items-baseline gap-2" style="margin-top:10px;">
+              <span class="font-extrabold" style="font-size:21px;">${formatINR(d.price, masked)}</span>
+              <span class="mrp-strike">${formatINR(d.mrp, masked)}</span>
+            </div>
+            <div class="text-success font-bold" style="font-size:12px;margin-top:3px;">Save ${formatINR(d.discount, masked)} (${d.discountPct}% off)</div>
+            <p class="muted" style="font-size:11.5px;margin:8px 0 0;line-height:1.45;">${esc(d.note)}</p>
+          </div>
+          <button type="button" class="${isApplied ? 'btn-primary' : (d.isBest ? 'btn-primary' : 'btn-pink-outline')} w-full"
+            style="${isApplied ? 'background:var(--success);box-shadow:none;' : ''}padding:8px 12px;font-size:12px;"
+            data-action="apply-deal" data-id="${d.id}" data-ctx="${opts.context}">
+            ${isApplied ? `${icon('check', 13)} Applied to Goal` : 'Apply this deal'}
+          </button>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+// ==========================================
+// PAGE: CHOOSE YOUR GOAL (PRODUCT CATALOG + SEARCH)
+// ==========================================
+function renderCatalog() {
+  const masked = ui.account.profile.privacy.hideBalances;
+  const q = ui.catalogQuery.trim().toLowerCase();
+  const cat = ui.catalogCategory;
+  const sel = getSelectedGoal();
+
+  const matches = PRODUCT_CATALOG.filter((p) => {
+    if (cat !== 'All' && cat !== 'Custom Goal' && p.category !== cat) return false;
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.brand.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q) ||
+      (p.subtitle || '').toLowerCase().includes(q)
+    );
+  });
+
+  const showCustomOnly = cat === 'Custom Goal';
+  const showCustomCard = cat === 'All' || cat === 'Custom Goal' || matches.length === 0;
+
+  return `
+  <div class="space-y">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <div class="eyebrow">Product Catalog · ${PRODUCT_CATALOG.length} Curated Goals</div>
+        <h1 class="page-title" style="margin-top:3px;">Choose Your Goal</h1>
+        <p class="page-sub">Search any product or browse categories — clicking a card opens Goal Setup with live pricing and 3 matched deals.</p>
+      </div>
+      ${sel ? `<button class="btn-soft" data-action="nav" data-route="dashboard">${icon('arrowLeft', 14)} Back to ${esc(sel.name || sel.title)}</button>` : ''}
+    </div>
+
+    <!-- Search Bar -->
+    <div class="search-bar-wrap">
+      <span class="search-ico">${icon('search', 18)}</span>
+      <input
+        id="catalog-search"
+        class="search-input"
+        type="text"
+        value="${esc(ui.catalogQuery)}"
+        placeholder="Search bike, laptop, fridge, sofa, phone..."
+        aria-label="Search products"
+      />
+      ${ui.catalogQuery ? `<button class="search-clear" data-action="catalog-clear" aria-label="Clear search">${icon('x', 14)}</button>` : ''}
+    </div>
+
+    <!-- Category Chips -->
+    <div class="chip-scroll" role="tablist" aria-label="Product categories">
+      ${CATALOG_CATEGORIES.map((c) => `
+        <button class="btn-chip ${cat === c ? 'active' : ''}" data-action="catalog-cat" data-cat="${esc(c)}">${esc(c)}</button>
+      `).join('')}
+    </div>
+
+    <div class="flex items-center justify-between muted" style="font-size:12px;font-weight:700;">
+      <span>${showCustomOnly ? 'Create a personalized goal' : `Showing ${matches.length} product${matches.length === 1 ? '' : 's'}${q ? ` for "${esc(ui.catalogQuery)}"` : ''}`}</span>
+      <span>Simulated Indian MRP &amp; best deal prices</span>
+    </div>
+
+    <!-- Product Grid -->
+    <div class="grid grid-4" id="catalog-grid">
+      ${showCustomCard ? `
+        <div class="card custom-goal-card" data-action="open-custom-goal" style="cursor:pointer;">
+          <div class="brand-mark" style="width:52px;height:52px;margin-bottom:14px;">${icon('plus', 24)}</div>
+          <div class="font-extrabold" style="font-size:16px;">Custom Goal</div>
+          <p class="muted" style="font-size:12px;margin:6px 0 14px;line-height:1.45;">Save for anything — type your own goal name, target price, and pick a category.</p>
+          <span class="btn-primary" style="padding:8px 16px;font-size:12px;">Create Custom Goal</span>
+        </div>` : ''}
+
+      ${!showCustomOnly ? matches.map((p) => {
+        const isCurrent = sel?.productId === p.id;
+        return `<article class="card product-card ${isCurrent ? 'selected' : ''}" data-action="pick-product" data-id="${p.id}">
+          <div class="product-img-wrap">
+            ${imgTag(p.image, p.name, p.category)}
+            <span class="pill badge-float" style="background:rgba(255,255,255,0.94);color:var(--ink);">${esc(p.category)}</span>
+            <span class="pill" style="position:absolute;top:10px;right:10px;background:var(--success);color:#fff;">-${p.discountPct}%</span>
+          </div>
+          <div class="product-body">
+            <div>
+              <div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">${esc(p.brand)}</div>
+              <h3 style="margin:3px 0 0;font-size:15px;font-weight:800;line-height:1.3;">${esc(p.name)}</h3>
+            </div>
+            <div>
+              <div class="flex items-baseline gap-2">
+                <span class="font-extrabold text-ink" style="font-size:17px;">${formatINR(p.dealPrice, masked)}</span>
+                <span class="mrp-strike">${formatINR(p.mrp, masked)}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2" style="margin-top:6px;">
+                <span class="pill pill-green" style="padding:2px 8px;font-size:10px;">${esc(p.dealSource)}</span>
+                <span class="text-primary font-bold" style="font-size:11.5px;">Select →</span>
+              </div>
+            </div>
+          </div>
+        </article>`;
+      }).join('') : ''}
+
+      ${!showCustomOnly && matches.length === 0 ? `
+        <div class="no-results">
+          <div class="font-extrabold" style="font-size:16px;">No matching products found for "${esc(ui.catalogQuery)}"</div>
+          <p class="muted" style="font-size:13px;margin:6px 0 14px;">Try searching "MacBook", "iPhone", "Fridge", "Sofa", or create a Custom Goal above.</p>
+          <button class="btn-soft" data-action="catalog-clear">Reset Search</button>
+        </div>` : ''}
+    </div>
+
+    ${ui.customForm.open ? renderCustomGoalModal() : ''}
+  </div>`;
+}
+
+function renderCustomGoalModal() {
+  const cf = ui.customForm;
+  const cats = CATALOG_CATEGORIES.filter((c) => c !== 'All');
+  return `
+  <div class="modal-backdrop" id="custom-backdrop">
+    <div class="modal-card fade-in" style="max-width:500px;">
+      <div class="flex items-center justify-between" style="margin-bottom:14px;">
+        <div>
+          <h2 style="margin:0;font-size:20px;font-weight:800;">Create Custom Goal</h2>
+          <p class="page-sub" style="font-size:12px;">Enter any goal name, current price, and pick a category icon.</p>
+        </div>
+        <button class="btn-icon" data-action="close-custom-goal">${icon('x', 16)}</button>
+      </div>
+      <form id="custom-goal-form" class="space-y-sm">
+        <div class="field"><label>Goal Name</label><input class="input" name="cname" value="${esc(cf.name)}" placeholder="e.g., DSLR Camera, Home Gym, Europe Trip" required /></div>
+        <div class="field"><label>Current Price (₹)</label><input class="input" type="number" name="cprice" min="1000" value="${cf.price}" required /></div>
+        <div class="field">
+          <label>Category &amp; Icon</label>
+          <div class="grid grid-3 gap-2" style="margin-top:4px;">
+            ${cats.map((c) => `
+              <button type="button" class="btn-chip flex items-center justify-center gap-1 ${cf.category === c ? 'active' : ''}"
+                style="padding:8px 8px;font-size:11px;" data-action="custom-cat" data-cat="${esc(c)}">
+                ${icon(CATEGORY_ICON[c] || 'star', 13)} <span>${esc(c.replace(' Appliances', ''))}</span>
+              </button>`).join('')}
+          </div>
+        </div>
+        ${cf.error ? `<div class="error-box">${esc(cf.error)}</div>` : ''}
+        <div class="flex justify-end gap-2" style="padding-top:8px;">
+          <button type="button" class="btn-soft" data-action="close-custom-goal">Cancel</button>
+          <button type="submit" class="btn-primary">Continue to Goal Setup ${icon('arrowRight', 14)}</button>
+        </div>
+      </form>
+    </div>
+  </div>`;
+}
+
+// ==========================================
+// PAGE: GOAL SETUP (Pre-filled from selected product)
+// ==========================================
+function renderGoalSetup() {
+  const draft = ui.setupDraft;
+  if (!draft) {
+    return `<div class="card text-center" style="padding:40px;">
+      <h2 style="margin:0 0 8px;">No product selected yet</h2>
+      <p class="page-sub" style="margin-bottom:18px;">Pick a product from the catalog first to configure your goal.</p>
+      <button class="btn-primary" data-action="nav" data-route="catalog">${icon('grid', 15)} Open Product Catalog</button>
+    </div>`;
+  }
+
+  const p = ui.account.profile;
+  const masked = p.privacy.hideBalances;
+  const m = calculateGoalMetrics(draft, p.assumptions);
+  const emi = calculateEmiBreakdown(draft, p.assumptions);
+  const prob = calculateProbabilityScore(draft, m, p);
+  const maxBar = Math.max(emi.totalRepayment, m.discountedTarget, 1);
+  const emiBarPct = Math.round((emi.totalRepayment / maxBar) * 100);
+  const arthlyBarPct = Math.round((m.discountedTarget / maxBar) * 100);
+  const netSaved = Math.max(0, emi.totalRepayment - Math.max(0, m.discountedTarget - Math.max(0, m.estimatedReturns)));
+
+  return `
+  <div class="space-y">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <button class="text-primary font-bold flex items-center gap-1" style="font-size:12px;margin-bottom:6px;" data-action="nav" data-route="catalog">
+          ${icon('arrowLeft', 14)} Change Product in Catalog
+        </button>
+        <h1 class="page-title">${ui.setupMode === 'edit' ? 'Edit Goal' : 'Goal Setup'}: ${esc(draft.name)}</h1>
+        <p class="page-sub">${esc(draft.brand)} · ${esc(draft.category)} — customize price, duration, lump sum, and SIP.</p>
+      </div>
+      <div class="pill pill-pink" style="font-size:12.5px;padding:7px 14px;">Probability: ${prob.score}% (${prob.band})</div>
+    </div>
+
+    <div class="grid grid-12">
+      <!-- Left: Selected Product & Inputs -->
+      <div class="card col-7 space-y-sm">
+        <div class="setup-hero-img">
+          ${imgTag(draft.image, draft.name, draft.category)}
+          <span class="pill badge-float" style="background:rgba(255,255,255,0.94);color:var(--primary);">${esc(draft.category)}</span>
+          ${draft.appliedDealId ? `<span class="pill" style="position:absolute;bottom:10px;left:10px;background:var(--success);color:#fff;">Deal Applied: -${formatINR(draft.appliedDiscount, masked)}</span>` : ''}
+        </div>
+
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <div class="muted" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">${esc(draft.brand)}</div>
+            <h2 style="margin:2px 0 0;font-size:21px;font-weight:800;">${esc(draft.name)}</h2>
+          </div>
+          <div class="text-right">
+            <div class="muted" style="font-size:11px;">Effective Price</div>
+            <div class="font-extrabold text-primary" style="font-size:20px;">${formatINR(m.effectiveNowPrice, masked)}</div>
+          </div>
+        </div>
+
+        <div class="grid grid-2 gap-3" style="margin-top:6px;">
+          <div class="field" style="grid-column:span 2;">
+            <label>Editable Product Price / MRP (₹)</label>
+            <input class="input" type="number" min="1000" step="500" value="${draft.currentPrice}" data-action="setup-price" />
+          </div>
+          <div class="field" style="grid-column:span 2;">
+            <label class="flex justify-between"><span>Target Timeline (Months)</span><span class="text-primary font-extrabold" id="setup-mo-lbl">${draft.targetMonths} months</span></label>
+            <input class="slider" type="range" min="3" max="36" step="1" value="${draft.targetMonths}" data-action="setup-months" />
+            <div class="flex justify-between muted" style="font-size:11px;margin-top:4px;"><span>3 mo</span><span>12 mo</span><span>24 mo</span><span>36 mo</span></div>
+          </div>
+          <div class="field">
+            <label>Lump Sum Savings Now (₹)</label>
+            <input class="input" type="number" min="0" step="500" value="${draft.existingSavings}" data-action="setup-lump" />
+          </div>
+          <div class="field">
+            <label>Monthly SIP Contribution (₹)</label>
+            <input class="input" type="number" min="0" step="250" value="${draft.monthlyContribution}" data-action="setup-sip" />
+          </div>
+        </div>
+
+        ${ui.setupError ? `<div class="error-box">${esc(ui.setupError)}</div>` : ''}
+
+        <div class="flex flex-wrap gap-3" style="padding-top:6px;">
+          <button class="btn-primary flex-1" style="padding:13px 20px;font-size:14px;" data-action="setup-create">
+            ${icon('checkCircle', 17)} ${ui.setupMode === 'edit' ? 'Save Goal Changes' : 'Create Goal & Open Tracker'}
+          </button>
+          <button class="btn-soft" data-action="nav" data-route="catalog">Browse Other Products</button>
+        </div>
+      </div>
+
+      <!-- Right: Live Calculations Summary -->
+      <div class="col-5 space-y">
+        <div class="card text-center">
+          <div class="eyebrow" style="color:var(--muted);margin-bottom:8px;">Live Goal Probability</div>
+          ${probabilityRingSVG(prob, 136)}
+          <div class="grid grid-2 gap-3" style="margin-top:16px;text-align:left;">
+            <div style="background:var(--surface-soft);padding:12px;border-radius:14px;">
+              <div class="muted" style="font-size:11px;">Future Price (${(m.inflationRate * 100).toFixed(0)}% infl.)</div>
+              <div class="font-extrabold" style="font-size:17px;">${formatINR(m.discountedTarget, masked)}</div>
+            </div>
+            <div style="background:#fff0f7;padding:12px;border-radius:14px;">
+              <div class="muted" style="font-size:11px;">Required SIP / mo</div>
+              <div class="font-extrabold text-primary" style="font-size:17px;">${formatINR(m.requiredMonthlySip, masked)}</div>
+            </div>
+            <div style="background:var(--surface-soft);padding:12px;border-radius:14px;">
+              <div class="muted" style="font-size:11px;">Projected Corpus</div>
+              <div class="font-extrabold" style="font-size:17px;">${formatINR(m.projectedCorpus, masked)}</div>
+            </div>
+            <div style="background:#f2fcf7;padding:12px;border-radius:14px;">
+              <div class="muted" style="font-size:11px;">Saved vs EMI</div>
+              <div class="font-extrabold text-success" style="font-size:17px;">${formatINR(netSaved, masked)}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- EMI Total vs Arthly Total Comparison Bar -->
+        <div class="card space-y-sm">
+          <div class="section-title" style="font-size:14.5px;">EMI Total vs Arthly Target</div>
+          <div>
+            <div class="flex justify-between" style="font-size:12px;font-weight:700;margin-bottom:5px;">
+              <span class="text-accent">Traditional EMI (${emi.tenureMonths} mo @ ${(emi.interestRate * 100).toFixed(0)}%)</span>
+              <span>${formatINR(emi.totalRepayment, masked)}</span>
+            </div>
+            <div class="compare-bar-track"><div class="compare-bar-fill emi" style="width:${emiBarPct}%;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between" style="font-size:12px;font-weight:700;margin-bottom:5px;">
+              <span class="text-success">Arthly Goal Target (${draft.targetMonths} mo, paid in full)</span>
+              <span>${formatINR(m.discountedTarget, masked)}</span>
+            </div>
+            <div class="compare-bar-track"><div class="compare-bar-fill arthly" style="width:${arthlyBarPct}%;"></div></div>
+          </div>
+          <p class="muted" style="font-size:11.5px;margin:6px 0 0;line-height:1.45;">
+            Avoiding loan interest saves <strong>${formatINR(emi.totalInterest, masked)}</strong> directly, plus estimated market compounding of <strong>${formatINR(Math.max(0, m.estimatedReturns), masked)}</strong> (non-guaranteed).
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Matched Deals directly on Goal Setup -->
+    ${renderDealAiSection(draft, masked, { context: 'setup' })}
+  </div>`;
+}
+
+// ==========================================
+// PAGE: DASHBOARD / TRACKER (reads strictly from selectedGoal)
+// ==========================================
 function renderDashboard() {
   const p = ui.account.profile;
   const masked = p.privacy.hideBalances;
-  const goal = getActiveGoal();
+  const goal = getSelectedGoal();
+
+  const aaravStoryHtml = `
+  <section class="story-card" aria-label="Example: Aarav's Story">
+    <div class="flex items-center justify-between flex-wrap gap-2" style="margin-bottom:12px;">
+      <div class="flex items-center gap-2">
+        <span class="pill pill-neutral">${icon('info', 12)} Illustrative Story · Separate from your goal</span>
+        <span class="font-extrabold" style="font-size:14.5px;">${esc(AARAV_STORY.title)}</span>
+      </div>
+      <span class="muted" style="font-size:11.5px;font-weight:700;">${esc(AARAV_STORY.person)}</span>
+    </div>
+    <div class="flex gap-4 story-flex items-center">
+      <div class="story-img">${imgTag(AARAV_STORY.image, AARAV_STORY.goalLabel, 'Vehicles')}</div>
+      <div class="flex-1">
+        <div class="font-bold" style="font-size:13.5px;margin-bottom:4px;">How Aarav planned a ${esc(AARAV_STORY.goalLabel)} without a loan</div>
+        <p class="muted" style="font-size:12.5px;line-height:1.5;margin:0;">${esc(AARAV_STORY.takeaway)}</p>
+        <div class="flex flex-wrap gap-4" style="margin-top:10px;font-size:12px;font-weight:700;">
+          <span>EMI Total: <span class="text-accent">${formatINR(AARAV_STORY.emiTotal, masked)}</span></span>
+          <span>Arthly Corpus: <span class="text-success">${formatINR(AARAV_STORY.arthlyCorpus, masked)}</span></span>
+        </div>
+      </div>
+    </div>
+  </section>`;
 
   if (!goal) {
-    return `<div class="card text-center" style="max-width:520px;margin:40px auto;padding:42px;">
-      <div class="brand-mark" style="margin:0 auto;width:54px;height:54px;">${icon('sparkles', 26)}</div>
-      <h1 class="page-title" style="margin-top:16px;">Hey ${esc(p.name)}, what's your next goal?</h1>
-      <p class="page-sub" style="margin:10px 0 22px;">Create your first goal to unlock EMI comparisons, Safe vs Growth allocation, and What-If simulations.</p>
-      <button class="btn-primary" data-action="open-new-goal">${icon('plus', 16)} Add Your First Goal</button>
+    return `
+    <div class="space-y">
+      <div class="card text-center" style="max-width:560px;margin:20px auto;padding:44px;">
+        <div class="brand-mark" style="margin:0 auto;width:54px;height:54px;">${icon('sparkles', 26)}</div>
+        <h1 class="page-title" style="margin-top:16px;">Hey ${esc(p.name)}, what's your next goal?</h1>
+        <p class="page-sub" style="margin:10px 0 22px;">Browse laptops, phones, appliances, furniture, vehicles, or travel in the Arthly catalog to start tracking.</p>
+        <button class="btn-primary" data-action="nav" data-route="catalog">${icon('grid', 16)} Choose Your Goal</button>
+      </div>
+      ${aaravStoryHtml}
     </div>`;
   }
 
   const m = calculateGoalMetrics(goal, p.assumptions);
   const emi = calculateEmiBreakdown(goal, p.assumptions);
   const prob = calculateProbabilityScore(goal, m, p);
-  const netSaved = Math.max(0, emi.totalRepayment - (m.discountedTarget - Math.max(0, m.estimatedReturns)));
+  const deals = getDealsForGoal(goal);
+  const bestDeal = deals[0];
+  const gName = goal.name || goal.title;
 
   const labels = m.projection.map((pt) => (pt.month === 0 ? 'Now' : `M${pt.month}`));
   const growthChart = areaLineChartSVG({
@@ -277,49 +689,56 @@ function renderDashboard() {
   <div class="space-y">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <div class="eyebrow">${esc(p.city)} · Salary ${formatINR(p.monthlySalary, masked)}/mo</div>
-        <h1 class="page-title" style="margin-top:4px;">Hey ${esc(p.name)}, what's your next goal?</h1>
+        <div class="eyebrow">Goal Tracker · ${esc(goal.category)}</div>
+        <h1 class="page-title" style="margin-top:4px;">Hey ${esc(p.name)}, tracking your ${esc(gName)}</h1>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button class="btn-primary" data-action="open-new-goal">${icon('plus', 15)} Add Goal</button>
+        <button class="btn-primary" data-action="nav" data-route="catalog">${icon('plus', 15)} Choose New Goal</button>
         <button class="btn-soft" data-action="nav" data-route="simulator">${icon('sliders', 15)} What-If Simulator</button>
         <button class="btn-soft" data-action="nav" data-route="deals">${icon('tag', 15)} View Deals</button>
       </div>
     </div>
 
+    ${bestDeal ? `
     <div class="alert-banner">
       <div class="flex items-center gap-3">
         <div class="alert-icon">${icon('tag', 18)}</div>
-        <div style="font-size:13.5px;font-weight:700;">Great news, ${esc(p.name)}! A simulated dealer in <span class="text-primary">${esc(p.city)}</span> is offering <span class="text-success font-extrabold">₹7,000 off</span> your selected bike.</div>
+        <div style="font-size:13.5px;font-weight:700;">
+          Deal Hunter AI found <span class="text-success font-extrabold">${formatINR(bestDeal.price, masked)}</span> for <span class="text-primary">${esc(gName)}</span> on ${esc(bestDeal.source)} (save ${formatINR(bestDeal.discount, masked)}).
+        </div>
       </div>
-      <button class="btn-pink-outline" style="padding:7px 14px;font-size:12px;" data-action="nav" data-route="deals">View Deals ${icon('arrowRight', 13)}</button>
-    </div>
+      <button class="btn-pink-outline" style="padding:7px 14px;font-size:12px;" data-action="nav" data-route="deals">Compare 3 Deals ${icon('arrowRight', 13)}</button>
+    </div>` : ''}
 
+    <!-- Tracker Hero -->
     <div class="grid grid-12">
       <div class="card col-8">
         <div class="flex gap-5 goal-hero-flex">
           <div class="goal-hero-img">
-            <img src="${goal.imageUrl}" alt="${esc(goal.title)}" />
-            <span class="pill badge-float" style="background:rgba(255,255,255,0.92);color:var(--primary);">Active Goal</span>
+            ${imgTag(goal.image, gName, goal.category)}
+            <span class="pill badge-float" style="background:rgba(255,255,255,0.94);color:var(--primary);">${esc(goal.category)}</span>
           </div>
           <div class="flex-1 flex flex-col justify-between min-w-0">
             <div>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 style="margin:0;font-size:20px;font-weight:800;">${esc(goal.title)}</h2>
+                <div>
+                  <div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase;">${esc(goal.brand || goal.category)}</div>
+                  <h2 style="margin:2px 0 0;font-size:21px;font-weight:800;">${esc(gName)}</h2>
+                </div>
                 ${ui.account.goals.length > 1 ? `
-                  <select class="select" style="width:auto;padding:6px 12px;font-size:12px;border-radius:9999px;" data-action="switch-goal">
-                    ${ui.account.goals.map((g) => `<option value="${g.id}" ${g.id === goal.id ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}
+                  <select class="select" style="width:auto;padding:6px 12px;font-size:12px;border-radius:9999px;" data-action="switch-goal" aria-label="Switch selected goal">
+                    ${ui.account.goals.map((g) => `<option value="${g.id}" ${g.id === goal.id ? 'selected' : ''}>${esc(g.name || g.title)}</option>`).join('')}
                   </select>` : ''}
               </div>
               <div class="grid grid-3 gap-3" style="margin-top:14px;">
-                <div><div class="muted" style="font-size:11px;font-weight:600;">Current Savings</div><div class="font-extrabold" style="font-size:18px;">${formatINR(goal.existingSavings, masked)}</div></div>
-                <div><div class="muted" style="font-size:11px;font-weight:600;">Monthly SIP</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(goal.monthlyContribution, masked)}</div></div>
-                <div><div class="muted" style="font-size:11px;font-weight:600;">Est. Achievement</div><div class="font-extrabold text-success" style="font-size:18px;">${m.estimatedAchievementDate}</div></div>
+                <div><div class="muted" style="font-size:11px;font-weight:600;">Amount Saved</div><div class="font-extrabold" style="font-size:18px;">${formatINR(goal.existingSavings, masked)}</div></div>
+                <div><div class="muted" style="font-size:11px;font-weight:600;">Target Amount</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(m.discountedTarget, masked)}</div></div>
+                <div><div class="muted" style="font-size:11px;font-weight:600;">Next SIP Date</div><div class="font-extrabold text-success" style="font-size:16px;">${m.nextSipDate}</div></div>
               </div>
             </div>
             <div style="margin-top:18px;">
               <div class="flex justify-between" style="font-size:12px;font-weight:700;margin-bottom:6px;">
-                <span class="muted">Completion (${formatINR(m.discountedTarget, masked)} target after discounts)</span>
+                <span class="muted">Progress · ${formatINR(goal.monthlyContribution, masked)}/mo SIP · ${m.monthsRemaining} mo left</span>
                 <span class="text-primary">${m.completionPct.toFixed(1)}%</span>
               </div>
               <div class="progress-track"><div class="progress-fill" style="width:${m.completionPct}%;"></div></div>
@@ -335,32 +754,30 @@ function renderDashboard() {
       <div class="card col-4 flex flex-col items-center justify-center text-center">
         <div class="eyebrow" style="color:var(--muted);margin-bottom:10px;">Goal Achievement Probability</div>
         ${probabilityRingSVG(prob, 142)}
-        <button class="text-primary font-bold" style="font-size:12px;margin-top:12px;" data-action="nav" data-route="simulator">See scoring breakdown →</button>
+        <button class="text-primary font-bold" style="font-size:12px;margin-top:12px;" data-action="edit-goal" data-id="${goal.id}">Adjust Goal Plan →</button>
       </div>
     </div>
 
     <div class="grid grid-4">
       <div class="card card-tight"><div class="flex items-center gap-2 muted" style="font-size:12px;font-weight:700;"><span class="text-primary">${icon('wallet', 15)}</span> Personal Deposits</div><div class="font-extrabold" style="font-size:21px;margin-top:8px;">${formatINR(m.totalInvested, masked)}</div><div class="muted" style="font-size:11px;margin-top:2px;">Guaranteed contributions</div></div>
       <div class="card card-tight"><div class="flex items-center gap-2 muted" style="font-size:12px;font-weight:700;"><span class="text-success">${icon('trending', 15)}</span> Est. Market Returns</div><div class="font-extrabold text-success" style="font-size:21px;margin-top:8px;">+${formatINR(m.estimatedReturns, masked)}</div><div class="muted" style="font-size:11px;margin-top:2px;">~${(m.blendedReturn * 100).toFixed(1)}% p.a. non-guaranteed</div></div>
-      <div class="card card-tight"><div class="flex items-center gap-2 muted" style="font-size:12px;font-weight:700;"><span class="text-accent">${icon('sparkles', 15)}</span> Saved vs EMI</div><div class="font-extrabold" style="font-size:21px;margin-top:8px;">${formatINR(netSaved, masked)}</div><div class="muted" style="font-size:11px;margin-top:2px;">EMI total ${formatINR(emi.totalRepayment, masked)}</div></div>
-      <div class="card card-tight"><div class="flex items-center gap-2 muted" style="font-size:12px;font-weight:700;"><span class="text-primary">${icon('calendar', 15)}</span> Time to Buy</div><div class="font-extrabold" style="font-size:21px;margin-top:8px;">${m.monthsRemaining} mo</div><div class="muted" style="font-size:11px;margin-top:2px;">Target ${m.estimatedAchievementDate}</div></div>
+      <div class="card card-tight"><div class="flex items-center gap-2 muted" style="font-size:12px;font-weight:700;"><span class="text-accent">${icon('sparkles', 15)}</span> EMI Interest Avoided</div><div class="font-extrabold" style="font-size:21px;margin-top:8px;">${formatINR(emi.totalInterest, masked)}</div><div class="muted" style="font-size:11px;margin-top:2px;">EMI total ${formatINR(emi.totalRepayment, masked)}</div></div>
+      <div class="card card-tight"><div class="flex items-center gap-2 muted" style="font-size:12px;font-weight:700;"><span class="text-primary">${icon('calendar', 15)}</span> Months Left</div><div class="font-extrabold" style="font-size:21px;margin-top:8px;">${m.monthsRemaining} mo</div><div class="muted" style="font-size:11px;margin-top:2px;">Est. done ${m.estimatedAchievementDate}</div></div>
     </div>
+
+    <!-- Deal Hunter AI found 3 deals for THIS product -->
+    ${renderDealAiSection(goal, masked, { context: 'live' })}
 
     <div class="grid grid-12">
       <div class="card col-7">
         <div class="flex flex-wrap items-center justify-between gap-2" style="margin-bottom:12px;">
           <div>
-            <h3 class="section-title">Savings Growth Trajectory</h3>
-            <p class="page-sub" style="font-size:12px;">Safe + Growth compounding vs inflation-adjusted goal target.</p>
+            <h3 class="section-title">${esc(gName)} Growth Trajectory</h3>
+            <p class="page-sub" style="font-size:12px;">Safe + Growth compounding vs inflation-adjusted target (${(m.inflationRate * 100).toFixed(0)}% inflation).</p>
           </div>
           <button class="pill pill-pink" data-action="nav" data-route="allocation">Adjust Allocation</button>
         </div>
         <div class="chart-wrap">${growthChart}</div>
-        <div class="flex flex-wrap gap-4 muted" style="font-size:11px;font-weight:700;margin-top:10px;">
-          <span class="flex items-center gap-1"><span style="width:10px;height:10px;border-radius:9999px;background:#F20A83;"></span> Projected Corpus</span>
-          <span class="flex items-center gap-1"><span style="width:10px;height:10px;border-radius:9999px;background:#20B67A;"></span> Guaranteed Deposits</span>
-          <span class="flex items-center gap-1"><span style="width:14px;height:2px;background:#FF9B54;"></span> Target Price</span>
-        </div>
       </div>
 
       <div class="card col-5">
@@ -387,22 +804,28 @@ function renderDashboard() {
                 <span class="${mg.completed ? 'text-success' : 'text-primary'}">${pct}%</span>
               </div>
               <div class="progress-track sm"><div class="progress-fill ${mg.completed ? 'green' : ''}" style="width:${pct}%;"></div></div>
-              <div class="muted" style="font-size:11px;margin-top:5px;">${esc(mg.message)}</div>
             </div>`;
           }).join('')}
         </div>
       </div>
     </div>
+
+    <!-- Completely separate illustrative story -->
+    ${aaravStoryHtml}
   </div>`;
 }
 
+// ==========================================
+// PAGE: MY GOALS + EMI vs ARTHLY (selectedGoal ONLY)
+// ==========================================
 function renderGoals() {
   const p = ui.account.profile;
   const masked = p.privacy.hideBalances;
-  const active = getActiveGoal();
+  const active = getSelectedGoal();
 
   let compHtml = '';
   if (active) {
+    const gName = active.name || active.title;
     const m = calculateGoalMetrics(active, p.assumptions);
     const emi = calculateEmiBreakdown(active, p.assumptions);
     const netOutlay = Math.max(0, m.discountedTarget - Math.max(0, m.estimatedReturns));
@@ -422,8 +845,8 @@ function renderGoals() {
       <div class="flex flex-wrap items-start justify-between gap-3" style="margin-bottom:18px;">
         <div>
           <span class="pill pill-pink">${icon('sparkles', 13)} EMI vs Arthly</span>
-          <h2 style="margin:8px 0 2px;font-size:21px;font-weight:800;">Why build instead of borrow for ${esc(active.title)}?</h2>
-          <p class="page-sub">Clearly separating your guaranteed deposits from estimated market returns.</p>
+          <h2 style="margin:8px 0 2px;font-size:21px;font-weight:800;">Why build instead of borrow for ${esc(gName)}?</h2>
+          <p class="page-sub">All numbers below reflect <strong>${esc(gName)}</strong> (${formatINR(active.currentPrice, masked)}).</p>
         </div>
         <div style="background:#e8f8f1;padding:10px 16px;border-radius:16px;text-align:right;">
           <div style="font-size:10.5px;font-weight:800;color:var(--success);text-transform:uppercase;">Estimated Advantage</div>
@@ -434,7 +857,7 @@ function renderGoals() {
       <div class="grid grid-2">
         <div class="compare-box compare-emi">
           <div class="flex items-center justify-between"><span class="eyebrow" style="color:var(--accent-ink);">Left — Traditional EMI</span><span class="text-accent">${icon('alert', 19)}</span></div>
-          <div class="font-extrabold" style="font-size:30px;margin-top:10px;letter-spacing:-0.02em;">${formatINR(emi.totalRepayment, masked)}</div>
+          <div class="font-extrabold" style="font-size:30px;margin-top:10px;">${formatINR(emi.totalRepayment, masked)}</div>
           <div class="muted" style="font-size:12px;">Total repayment over ${emi.tenureMonths} months</div>
           <div class="kv-list">
             <div class="kv-row"><span class="muted">Product price</span><strong>${formatINR(emi.productPrice, masked)}</strong></div>
@@ -445,32 +868,29 @@ function renderGoals() {
           </div>
           <div class="grid grid-2 gap-3" style="margin-top:14px;padding-top:12px;border-top:1px solid #f4d9c4;">
             <div class="field"><label>Loan Rate ${(emi.interestRate * 100).toFixed(1)}%</label><input class="slider" type="range" min="8" max="22" step="0.5" value="${emi.interestRate * 100}" data-action="emi-rate" /></div>
-            <div class="field"><label>Tenure ${emi.tenureMonths} mo</label><input class="slider" type="range" min="12" max="48" step="6" value="${emi.tenureMonths}" data-action="emi-months" /></div>
+            <div class="field"><label>Tenure ${emi.tenureMonths} mo</label><input class="slider" type="range" min="6" max="48" step="6" value="${emi.tenureMonths}" data-action="emi-months" /></div>
           </div>
         </div>
 
         <div class="compare-box compare-arthly">
           <div class="flex items-center justify-between"><span class="eyebrow" style="color:var(--success);">Right — Arthly Save First</span><span class="text-success">${icon('checkCircle', 19)}</span></div>
-          <div class="font-extrabold" style="font-size:30px;margin-top:10px;letter-spacing:-0.02em;">${formatINR(m.projectedCorpus, masked)}</div>
-          <div class="muted" style="font-size:12px;">Projected corpus in ${m.monthsRemaining} months (debt-free)</div>
+          <div class="font-extrabold" style="font-size:30px;margin-top:10px;">${formatINR(m.projectedCorpus, masked)}</div>
+          <div class="muted" style="font-size:12px;">Projected corpus in ${m.monthsRemaining} months (paid in full)</div>
           <div class="kv-list">
-            <div class="kv-row"><span class="muted">Initial savings (principal)</span><strong>${formatINR(active.existingSavings, masked)}</strong></div>
-            <div class="kv-row"><span class="muted">Monthly contribution</span><strong class="text-success">${formatINR(active.monthlyContribution, masked)}/mo</strong></div>
+            <div class="kv-row"><span class="muted">Lump sum (principal)</span><strong>${formatINR(active.existingSavings, masked)}</strong></div>
+            <div class="kv-row"><span class="muted">Monthly SIP</span><strong class="text-success">${formatINR(active.monthlyContribution, masked)}/mo</strong></div>
             <div class="kv-row"><span class="muted">Est. investment returns</span><strong class="text-primary">+${formatINR(m.estimatedReturns, masked)}</strong></div>
-            <div class="kv-row"><span class="muted">Applied discount offer</span><strong class="text-success">-${formatINR(active.appliedDiscount || 0, masked)}</strong></div>
-            <div class="kv-row total"><span>Est. final purchase cost</span><span>${formatINR(m.discountedTarget, masked)}</span></div>
+            <div class="kv-row"><span class="muted">Applied deal discount</span><strong class="text-success">-${formatINR(active.appliedDiscount || 0, masked)}</strong></div>
+            <div class="kv-row total"><span>Future purchase cost (${(m.inflationRate * 100).toFixed(0)}% infl.)</span><span>${formatINR(m.discountedTarget, masked)}</span></div>
           </div>
-          <div class="flex items-start gap-2" style="background:rgba(255,255,255,0.85);padding:10px 12px;border-radius:12px;margin-top:14px;font-size:11.5px;color:var(--muted);line-height:1.45;">
-            <span class="text-primary" style="flex-shrink:0;margin-top:1px;">${icon('info', 14)}</span>
-            <span>Guaranteed personal deposits (${formatINR(m.totalInvested, masked)}) are separate from estimated returns (${formatINR(m.estimatedReturns, masked)}), which are <strong>not guaranteed</strong>.</span>
+          <div class="flex items-start gap-2" style="background:rgba(255,255,255,0.85);padding:10px 12px;border-radius:12px;margin-top:14px;font-size:11.5px;color:var(--muted);">
+            <span class="text-primary">${icon('info', 14)}</span>
+            <span>Guaranteed deposits (${formatINR(m.totalInvested, masked)}) are separate from estimated returns (${formatINR(m.estimatedReturns, masked)}), which are <strong>not guaranteed</strong>.</span>
           </div>
         </div>
       </div>
 
-      <div style="background:var(--surface-soft);border-radius:18px;padding:16px;margin-top:18px;">
-        <div class="eyebrow" style="color:var(--muted);margin-bottom:8px;">Visual Cost vs Corpus Comparison</div>
-        ${barSvg}
-      </div>
+      <div style="background:var(--surface-soft);border-radius:18px;padding:16px;margin-top:18px;">${barSvg}</div>
     </div>`;
   }
 
@@ -479,49 +899,58 @@ function renderGoals() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="page-title">My Financial Goals</h1>
-        <p class="page-sub">Future Goal Price = Current Price × (1 + Inflation Rate)^Years</p>
+        <p class="page-sub">Click any goal card to switch the entire app to that product.</p>
       </div>
-      <button class="btn-primary" data-action="open-new-goal">${icon('plus', 15)} Add New Goal</button>
+      <button class="btn-primary" data-action="nav" data-route="catalog">${icon('plus', 15)} Choose Another Product</button>
     </div>
 
-    <div class="grid grid-3">
-      ${ui.account.goals.map((g) => {
-        const m = calculateGoalMetrics(g, p.assumptions);
-        const isActive = g.id === active?.id;
-        return `<div class="card card-no-pad" style="cursor:pointer;border:2px solid ${isActive ? 'var(--primary)' : 'transparent'};" data-action="select-goal" data-id="${g.id}">
-          <div class="goal-card-img">
-            <img src="${g.imageUrl}" alt="${esc(g.title)}" />
-            ${isActive ? `<span class="pill badge-float" style="background:var(--primary);color:#fff;">Active</span>` : ''}
-            <div class="actions-float">
-              <button class="btn-icon" title="Edit goal" data-action="edit-goal" data-id="${g.id}">${icon('edit', 14)}</button>
-              <button class="btn-icon" title="Delete goal" data-action="delete-goal" data-id="${g.id}">${icon('trash', 14)}</button>
+    ${ui.account.goals.length === 0 ? `
+      <div class="card text-center" style="padding:40px;">
+        <p class="muted">You haven't added a goal yet.</p>
+        <button class="btn-primary" data-action="nav" data-route="catalog">${icon('grid', 15)} Browse Product Catalog</button>
+      </div>` : `
+      <div class="grid grid-3">
+        ${ui.account.goals.map((g) => {
+          const m = calculateGoalMetrics(g, p.assumptions);
+          const isSel = g.id === active?.id;
+          const gn = g.name || g.title;
+          return `<div class="card card-no-pad" style="cursor:pointer;border:2px solid ${isSel ? 'var(--primary)' : 'transparent'};" data-action="select-goal" data-id="${g.id}">
+            <div class="goal-card-img">
+              ${imgTag(g.image, gn, g.category)}
+              ${isSel ? `<span class="pill badge-float" style="background:var(--primary);color:#fff;">Selected</span>` : ''}
+              <div class="actions-float">
+                <button class="btn-icon" title="Edit goal" data-action="edit-goal" data-id="${g.id}">${icon('edit', 14)}</button>
+                <button class="btn-icon" title="Delete goal" data-action="delete-goal" data-id="${g.id}">${icon('trash', 14)}</button>
+              </div>
             </div>
-          </div>
-          <div style="padding:16px;">
-            <div class="flex justify-between gap-2">
-              <div><div class="eyebrow" style="color:var(--muted);">${esc(g.category)}</div><div class="font-extrabold" style="font-size:15.5px;margin-top:2px;">${esc(g.title)}</div></div>
-              <div class="text-right"><div class="font-extrabold" style="font-size:14px;">${formatINR(m.discountedTarget, masked)}</div><div class="muted" style="font-size:10.5px;">Today ${formatINR(g.currentPrice, masked)}</div></div>
+            <div style="padding:16px;">
+              <div class="flex justify-between gap-2">
+                <div><div class="eyebrow" style="color:var(--muted);">${esc(g.brand || g.category)}</div><div class="font-extrabold" style="font-size:15.5px;margin-top:2px;">${esc(gn)}</div></div>
+                <div class="text-right"><div class="font-extrabold" style="font-size:14px;">${formatINR(m.discountedTarget, masked)}</div><div class="muted" style="font-size:10.5px;">Now ${formatINR(m.effectiveNowPrice, masked)}</div></div>
+              </div>
+              <div class="progress-track sm" style="margin:12px 0;"><div class="progress-fill" style="width:${m.completionPct}%;"></div></div>
+              <div class="grid grid-3 gap-2" style="font-size:11px;">
+                <div><span class="muted">Saved</span><div class="font-bold">${formatINR(g.existingSavings, masked)}</div></div>
+                <div><span class="muted">SIP/mo</span><div class="font-bold text-primary">${formatINR(g.monthlyContribution, masked)}</div></div>
+                <div class="text-right"><span class="muted">Left</span><div class="font-bold">${m.monthsRemaining} mo</div></div>
+              </div>
             </div>
-            <div class="progress-track sm" style="margin:12px 0;"><div class="progress-fill" style="width:${m.completionPct}%;"></div></div>
-            <div class="grid grid-3 gap-2" style="font-size:11px;">
-              <div><span class="muted">Saved</span><div class="font-bold">${formatINR(g.existingSavings, masked)}</div></div>
-              <div><span class="muted">SIP/mo</span><div class="font-bold text-primary">${formatINR(g.monthlyContribution, masked)}</div></div>
-              <div class="text-right"><span class="muted">Target</span><div class="font-bold">${formatDateShort(g.targetDate)}</div></div>
-            </div>
-          </div>
-        </div>`;
-      }).join('')}
-    </div>
+          </div>`;
+        }).join('')}
+      </div>`}
     ${compHtml}
   </div>`;
 }
 
+// ==========================================
+// PAGE: ALLOCATION PLANNER
+// ==========================================
 function renderAllocation() {
   const p = ui.account.profile;
   const masked = p.privacy.hideBalances;
-  const g = getActiveGoal();
-  if (!g) return `<div class="card text-center muted">Add a goal first to configure Safe vs Growth allocations.</div>`;
-
+  const g = getSelectedGoal();
+  if (!g) return `<div class="card text-center" style="padding:40px;"><p class="muted">Choose a product from the catalog first.</p><button class="btn-primary" data-action="nav" data-route="catalog">Choose Your Goal</button></div>`;
+  const gn = g.name || g.title;
   const m = calculateGoalMetrics(g, p.assumptions);
   const initSafe = Math.round((g.existingSavings * g.initialSafePct) / 100);
   const initGrowth = g.existingSavings - initSafe;
@@ -532,64 +961,67 @@ function renderAllocation() {
   <div class="space-y">
     <div>
       <h1 class="page-title">AI Allocation Planner</h1>
-      <p class="page-sub">Editable Safe vs Growth split for <strong>${esc(g.title)}</strong>. Simulated portfolio calculations only.</p>
+      <p class="page-sub">Editable Safe vs Growth split for <strong>${esc(gn)}</strong> (${formatINR(m.discountedTarget, masked)} target). Simulated only.</p>
     </div>
 
     <div class="grid grid-2">
       <div class="card" style="border-left:4px solid var(--success);">
-        <div class="flex items-center gap-2 font-extrabold text-success" style="font-size:13.5px;">${icon('shield', 16)} SAFE BUCKET (${(p.assumptions.safeReturn * 100).toFixed(1)}% p.a. assumption)</div>
-        <p class="muted" style="font-size:12.5px;margin:6px 0 0;line-height:1.5;">Liquid funds, debt-oriented instruments, and low-volatility savings designed to preserve near-term purchase cash.</p>
+        <div class="flex items-center gap-2 font-extrabold text-success" style="font-size:13.5px;">${icon('shield', 16)} SAFE BUCKET (${(p.assumptions.safeReturn * 100).toFixed(1)}% p.a.)</div>
+        <p class="muted" style="font-size:12.5px;margin:6px 0 0;">Liquid funds and short-duration debt options to cushion your target purchase date.</p>
       </div>
       <div class="card" style="border-left:4px solid var(--primary);">
-        <div class="flex items-center gap-2 font-extrabold text-primary" style="font-size:13.5px;">${icon('trending', 16)} GROWTH BUCKET (${(p.assumptions.growthReturn * 100).toFixed(1)}% p.a. assumption)</div>
-        <p class="muted" style="font-size:12.5px;margin:6px 0 0;line-height:1.5;">Index funds, flexi-cap funds, and equity-oriented options for long-term compounding — exposed to market swings.</p>
+        <div class="flex items-center gap-2 font-extrabold text-primary" style="font-size:13.5px;">${icon('trending', 16)} GROWTH BUCKET (${(p.assumptions.growthReturn * 100).toFixed(1)}% p.a.)</div>
+        <p class="muted" style="font-size:12.5px;margin:6px 0 0;">Index and flexi-cap equity options for higher potential compounding — subject to market swings.</p>
       </div>
     </div>
 
     <div class="grid grid-12">
       <div class="card col-7 space-y">
         <div>
-          <div class="flex items-center justify-between"><span class="section-title" style="font-size:14px;">Initial Savings (${formatINR(g.existingSavings, masked)})</span><span class="pill pill-neutral">${g.initialSafePct}% Safe · ${100 - g.initialSafePct}% Growth</span></div>
+          <div class="flex items-center justify-between"><span class="section-title" style="font-size:14px;">Lump Sum (${formatINR(g.existingSavings, masked)})</span><span class="pill pill-neutral">${g.initialSafePct}% Safe · ${100 - g.initialSafePct}% Growth</span></div>
           <input class="slider" style="margin:12px 0;" type="range" min="0" max="100" step="5" value="${g.initialSafePct}" data-action="alloc-init" />
           <div class="grid grid-2 gap-3">
-            <div style="background:#f2fcf7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe Amount</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(initSafe, masked)}</div></div>
-            <div style="background:#fff0f7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth Amount</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(initGrowth, masked)}</div></div>
+            <div style="background:#f2fcf7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(initSafe, masked)}</div></div>
+            <div style="background:#fff0f7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(initGrowth, masked)}</div></div>
           </div>
         </div>
         <div style="border-top:1px solid var(--border);padding-top:18px;">
           <div class="flex items-center justify-between"><span class="section-title" style="font-size:14px;">Monthly SIP (${formatINR(g.monthlyContribution, masked)}/mo)</span><span class="pill pill-neutral">${g.monthlySafePct}% Safe · ${100 - g.monthlySafePct}% Growth</span></div>
           <input class="slider" style="margin:12px 0;" type="range" min="0" max="100" step="5" value="${g.monthlySafePct}" data-action="alloc-monthly" />
           <div class="grid grid-2 gap-3">
-            <div style="background:#f2fcf7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe SIP / mo</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(moSafe, masked)}</div></div>
-            <div style="background:#fff0f7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth SIP / mo</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(moGrowth, masked)}</div></div>
+            <div style="background:#f2fcf7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Safe SIP/mo</div><div class="font-extrabold text-success" style="font-size:18px;">${formatINR(moSafe, masked)}</div></div>
+            <div style="background:#fff0f7;padding:12px;border-radius:14px;"><div class="muted" style="font-size:11.5px;">Growth SIP/mo</div><div class="font-extrabold text-primary" style="font-size:18px;">${formatINR(moGrowth, masked)}</div></div>
           </div>
         </div>
-        <div class="disclaimer-note"><strong>Investment Risk Disclaimer:</strong> Growth funds fluctuate and can lose value before purchase day. Arthly is an educational prototype — it does <strong>not</strong> execute real mutual fund or stock transactions.</div>
+        <div class="disclaimer-note"><strong>Risk Disclaimer:</strong> No real investments are executed. Equity-oriented returns are illustrative and not guaranteed.</div>
       </div>
 
       <div class="card col-5 flex flex-col justify-between">
         <div>
           <h3 class="section-title">Projected Ending Mix</h3>
-          <p class="page-sub" style="font-size:12px;margin-bottom:14px;">Blended assumption: ${(m.blendedReturn * 100).toFixed(1)}% p.a. over ${m.monthsRemaining} months</p>
+          <p class="page-sub" style="font-size:12px;margin-bottom:14px;">${esc(gn)} · Blended ${(m.blendedReturn * 100).toFixed(1)}% p.a. over ${m.monthsRemaining} mo</p>
           ${donutChartSVG({ safeValue: m.safeCorpus, growthValue: m.growthCorpus, masked })}
         </div>
         <div class="kv-list" style="border-top:1px solid var(--border);padding-top:14px;">
-          <div class="kv-row"><span class="muted">Total Invested (You)</span><strong>${formatINR(m.totalInvested, masked)}</strong></div>
-          <div class="kv-row"><span class="muted">Projected Est. Returns</span><strong class="text-success">+${formatINR(m.estimatedReturns, masked)}</strong></div>
-          <div class="kv-row"><span class="muted">Expected Final Corpus</span><strong class="text-primary">${formatINR(m.projectedCorpus, masked)}</strong></div>
-          <div class="kv-row total"><span>Remaining Goal Gap</span><span class="${m.gap <= 0 ? 'text-success' : 'text-accent'}">${m.gap <= 0 ? 'Surplus ' + formatINR(Math.abs(m.gap), masked) : formatINR(m.gap, masked)}</span></div>
+          <div class="kv-row"><span class="muted">Total Invested</span><strong>${formatINR(m.totalInvested, masked)}</strong></div>
+          <div class="kv-row"><span class="muted">Est. Returns</span><strong class="text-success">+${formatINR(m.estimatedReturns, masked)}</strong></div>
+          <div class="kv-row"><span class="muted">Projected Corpus</span><strong class="text-primary">${formatINR(m.projectedCorpus, masked)}</strong></div>
+          <div class="kv-row total"><span>Goal Gap</span><span class="${m.gap <= 0 ? 'text-success' : 'text-accent'}">${m.gap <= 0 ? 'Surplus ' + formatINR(Math.abs(m.gap), masked) : formatINR(m.gap, masked)}</span></div>
         </div>
       </div>
     </div>
   </div>`;
 }
 
+// ==========================================
+// PAGE: GOAL PROTECTOR
+// ==========================================
 function renderProtector() {
   const p = ui.account.profile;
   const masked = p.privacy.hideBalances;
-  const g = getActiveGoal();
-  if (!g) return `<div class="card text-center muted">Add a goal first to enable Goal Protector monitoring.</div>`;
-
+  const g = getSelectedGoal();
+  if (!g) return `<div class="card text-center" style="padding:40px;"><p class="muted">Choose a product from the catalog first.</p><button class="btn-primary" data-action="nav" data-route="catalog">Choose Your Goal</button></div>`;
+  const gn = g.name || g.title;
   const m = calculateGoalMetrics(g, p.assumptions);
   const growthPct = 100 - g.monthlySafePct;
   const gp = buildSixMonthGlidepath(growthPct);
@@ -609,15 +1041,15 @@ function renderProtector() {
   <div class="space-y">
     <div>
       <h1 class="page-title">Goal Protector</h1>
-      <p class="page-sub">Pace monitoring and a six-month glidepath to shield <strong>${esc(g.title)}</strong> before purchase day.</p>
+      <p class="page-sub">Pace monitoring and a six-month glidepath to protect your <strong>${esc(gn)}</strong> fund.</p>
     </div>
 
     <div class="card flex flex-wrap items-center justify-between gap-4" style="border-left:4px solid var(--accent);background:#fffbf7;">
       <div class="flex items-start gap-3" style="max-width:650px;">
         <div class="alert-icon">${icon('shield', 20)}</div>
         <div>
-          <div class="font-extrabold" style="font-size:14.5px;">"Your ${esc(g.category)} purchase is approaching. Consider gradually reducing equity exposure to protect your savings."</div>
-          <p class="muted" style="font-size:12px;margin:4px 0 0;">Arthly focuses on horizon protection — we never claim to predict markets accurately or guarantee returns.</p>
+          <div class="font-extrabold" style="font-size:14.5px;">"Your ${esc(gn)} purchase is approaching. Consider gradually reducing equity exposure to protect your savings."</div>
+          <p class="muted" style="font-size:12px;margin:4px 0 0;">We monitor timeline risk — we never claim to predict markets or guarantee returns.</p>
         </div>
       </div>
       <button class="btn-primary" data-action="apply-glidepath">Shift to Safer Mix</button>
@@ -630,14 +1062,14 @@ function renderProtector() {
         <div class="muted" style="font-size:12px;margin-top:4px;">${behind ? `Gap of ${formatINR(m.gap, masked)}. Suggested SIP: ${formatINR(m.requiredMonthlySip, masked)}/mo.` : `Projected buffer of ${formatINR(Math.abs(m.gap), masked)}.`}</div>
       </div>
       <div class="card card-tight">
-        <div class="flex justify-between"><span class="eyebrow" style="color:var(--muted);">Equity Exposure</span><span class="${m.monthsRemaining <= 9 && growthPct > 35 ? 'text-primary' : 'text-success'}">${icon('pie', 17)}</span></div>
+        <div class="flex justify-between"><span class="eyebrow" style="color:var(--muted);">Equity Exposure</span><span class="text-primary">${icon('pie', 17)}</span></div>
         <div class="font-extrabold" style="font-size:20px;margin-top:8px;">${growthPct}% Growth</div>
-        <div class="muted" style="font-size:12px;margin-top:4px;">${m.monthsRemaining <= 9 && growthPct > 35 ? 'High for <9 months left. Consider tapering.' : 'Balanced for your remaining timeline.'}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">${m.monthsRemaining <= 9 && growthPct > 35 ? 'Elevated for <9 months remaining.' : 'Balanced for your current timeline.'}</div>
       </div>
       <div class="card card-tight">
         <div class="flex justify-between"><span class="eyebrow" style="color:var(--muted);">Time Cushion</span><span class="text-primary">${icon('calendar', 17)}</span></div>
         <div class="font-extrabold" style="font-size:20px;margin-top:8px;">${m.monthsRemaining} Months</div>
-        <div class="muted" style="font-size:12px;margin-top:4px;">Est. purchase: ${m.estimatedAchievementDate}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">Est. completion: ${m.estimatedAchievementDate}</div>
       </div>
     </div>
 
@@ -645,91 +1077,70 @@ function renderProtector() {
       <div class="flex flex-wrap items-center justify-between gap-2" style="margin-bottom:12px;">
         <div>
           <h3 class="section-title">Six-Month Glidepath Towards Safety</h3>
-          <p class="page-sub" style="font-size:12px;">Gradually increases Safe assets from 6 months out to 100% liquid on purchase day.</p>
+          <p class="page-sub" style="font-size:12px;">Gradually moves your ${esc(gn)} corpus into liquid/debt instruments before purchase day.</p>
         </div>
         <button class="text-primary font-bold" style="font-size:12px;" data-action="nav" data-route="simulator">Test -15% drop →</button>
       </div>
       ${gpChart}
-      <div class="grid grid-2 gap-3" style="margin-top:14px;">
-        <div style="background:var(--surface-soft);border-radius:14px;padding:13px;font-size:12px;"><strong>Recommended Step #1:</strong> Route fresh monthly contributions to liquid/debt funds starting 6 months before buying.</div>
-        <div style="background:var(--surface-soft);border-radius:14px;padding:13px;font-size:12px;"><strong>Recommended Step #2:</strong> Combine a ₹500/mo SIP boost with city discounts in Deal Hunter to close gaps faster.</div>
-      </div>
     </div>
   </div>`;
 }
 
+// ==========================================
+// PAGE: DEAL HUNTER (3 deals strictly for selectedGoal)
+// ==========================================
 function renderDeals() {
   const p = ui.account.profile;
   const masked = p.privacy.hideBalances;
-  const active = getActiveGoal();
-  const filtered = SIMULATED_DEALS.filter((d) => ui.dealFilter === 'all' || d.type === ui.dealFilter);
+  const g = getSelectedGoal();
+  if (!g) return `<div class="card text-center" style="padding:40px;"><p class="muted">Choose a product from the catalog to see its 3 matched deals.</p><button class="btn-primary" data-action="nav" data-route="catalog">Choose Your Goal</button></div>`;
+  const gn = g.name || g.title;
+  const m = calculateGoalMetrics(g, p.assumptions);
 
   return `
   <div class="space-y">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 class="page-title">Deal Hunter</h1>
-        <p class="page-sub">Lower your target purchase price with outright-cash offers near ${esc(p.city)}.</p>
+        <p class="page-sub">Showing deals matched strictly to your selected goal: <strong>${esc(gn)}</strong>.</p>
       </div>
-      <span class="pill pill-orange">${icon('info', 13)} Simulated Mock Listings (API-Ready)</span>
+      <div class="flex flex-wrap gap-2 items-center">
+        ${ui.account.goals.length > 1 ? `
+          <select class="select" style="width:auto;padding:8px 14px;font-size:12px;border-radius:9999px;" data-action="switch-goal">
+            ${ui.account.goals.map((x) => `<option value="${x.id}" ${x.id === g.id ? 'selected' : ''}>${esc(x.name || x.title)}</option>`).join('')}
+          </select>` : ''}
+        <button class="btn-soft" data-action="nav" data-route="catalog">${icon('grid', 14)} Switch Product</button>
+      </div>
     </div>
 
-    <div class="alert-banner" style="background:linear-gradient(90deg,#fff0f7,#fff);border-color:#ffd1e8;">
-      <div class="flex items-center gap-3">
-        <div class="brand-mark">${icon('tag', 18)}</div>
-        <div>
-          <div class="font-extrabold" style="font-size:14px;">Great news, ${esc(p.name)}! A dealer in ${esc(p.city)} is offering ₹7,000 off your selected bike.</div>
-          <div class="muted" style="font-size:12px;">Malwa Motors, Vijay Nagar · Valid till 31 Jan 2027 · Simulated offer</div>
+    <div class="card flex flex-wrap gap-5 items-center">
+      <div style="width:128px;height:96px;border-radius:14px;overflow:hidden;flex-shrink:0;background:var(--bg);">${imgTag(g.image, gn, g.category, 'width:100%;height:100%;object-fit:cover;')}</div>
+      <div class="flex-1 min-w-0">
+        <div class="eyebrow">${esc(g.brand || g.category)} · ${esc(g.category)}</div>
+        <h2 style="margin:3px 0;font-size:20px;font-weight:800;">${esc(gn)}</h2>
+        <div class="flex flex-wrap gap-4" style="font-size:13px;">
+          <span>MRP: <strong>${formatINR(g.currentPrice, masked)}</strong></span>
+          <span>Effective Goal Price: <strong class="text-primary">${formatINR(m.effectiveNowPrice, masked)}</strong></span>
+          <span>Required SIP: <strong class="text-success">${formatINR(m.requiredMonthlySip, masked)}/mo</strong></span>
         </div>
       </div>
-      <span class="pill pill-green">Outright Cash Bonus</span>
     </div>
 
-    <div class="flex flex-wrap gap-2">
-      ${[
-        ['all', 'All Offers'], ['dealer', 'Dealer Discounts'], ['festive', 'Festive Offers'],
-        ['preowned', 'Pre-Owned'], ['alternative', 'Alternatives'],
-      ].map(([id, lbl]) => `<button class="btn-chip ${ui.dealFilter === id ? 'active' : ''}" data-action="deal-filter" data-filter="${id}">${lbl}</button>`).join('')}
-    </div>
+    ${renderDealAiSection(g, masked, { context: 'live' })}
 
-    <div class="grid grid-2">
-      ${filtered.map((d) => {
-        const saving = d.originalPrice - d.discountedPrice;
-        const applied = active?.appliedDealId === d.id;
-        return `<div class="card deal-card">
-          <div class="deal-img">
-            <img src="${d.imageUrl}" alt="${esc(d.title)}" />
-            <span class="pill badge-float" style="background:rgba(255,255,255,0.95);color:var(--primary);">${esc(d.badge)}</span>
-          </div>
-          <div class="flex-1 flex flex-col justify-between" style="padding:16px;">
-            <div>
-              <div class="flex items-center gap-1 muted" style="font-size:11px;font-weight:700;"><span class="text-primary">${icon('pin', 12)}</span> ${esc(d.dealerName)} · ${esc(d.city)}</div>
-              <div class="font-extrabold" style="font-size:15px;margin-top:4px;">${esc(d.title)}</div>
-              <div class="muted" style="font-size:12px;margin-top:5px;line-height:1.45;">${esc(d.highlight)}</div>
-            </div>
-            <div class="flex flex-wrap items-end justify-between gap-2" style="border-top:1px solid var(--border);padding-top:12px;margin-top:14px;">
-              <div>
-                <div class="muted" style="font-size:11px;text-decoration:line-through;">${formatINR(d.originalPrice, masked)}</div>
-                <div class="flex items-center gap-2"><span class="font-extrabold" style="font-size:18px;">${formatINR(d.discountedPrice, masked)}</span><span class="pill pill-green" style="padding:2px 8px;font-size:10px;">Save ${formatINR(saving, masked)}</span></div>
-                <div class="muted" style="font-size:10.5px;margin-top:2px;">Valid till ${formatDateFull(d.validUntil)} · Simulated</div>
-              </div>
-              <button class="${applied ? 'btn-primary' : 'btn-pink-outline'}" style="${applied ? 'background:var(--success);box-shadow:none;' : ''}padding:7px 14px;font-size:12px;" data-action="apply-deal" data-id="${d.id}">
-                ${applied ? `${icon('check', 13)} Applied` : 'Apply to Goal'}
-              </button>
-            </div>
-          </div>
-        </div>`;
-      }).join('')}
-    </div>
-    <p class="muted text-center" style="font-size:11.5px;">All listings above are <strong>simulated mock deals</strong> for demonstration and are not verified live dealer quotes.</p>
+    <p class="muted text-center" style="font-size:11.5px;">All deal listings are <strong>simulated mock offers</strong> structured for future retailer API integration — not verified live quotes.</p>
   </div>`;
 }
 
+// ==========================================
+// PAGE: WHAT-IF SIMULATOR
+// ==========================================
 function renderSimulator() {
   const p = ui.account.profile;
   const masked = p.privacy.hideBalances;
-  const g = getActiveGoal();
-  if (!g) return `<div class="card text-center muted">Add a goal first to run What-If scenarios.</div>`;
+  const g = getSelectedGoal();
+  if (!g) return `<div class="card text-center" style="padding:40px;"><p class="muted">Choose a product from the catalog first.</p><button class="btn-primary" data-action="nav" data-route="catalog">Choose Your Goal</button></div>`;
+  const gn = g.name || g.title;
 
   const baseM = calculateGoalMetrics(g, p.assumptions);
   const modM = calculateGoalMetrics(g, p.assumptions, {
@@ -762,7 +1173,7 @@ function renderSimulator() {
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 class="page-title">What-If Simulator</h1>
-        <p class="page-sub">Test market swings, inflation spikes, raises, and income pauses on <strong>${esc(g.title)}</strong>.</p>
+        <p class="page-sub">Stress-test your <strong>${esc(gn)}</strong> plan against market swings, inflation spikes, raises, and income pauses.</p>
       </div>
       <button class="btn-soft" data-action="sim-reset">${icon('reset', 14)} Reset Baseline</button>
     </div>
@@ -795,17 +1206,12 @@ function renderSimulator() {
       <div class="card col-8">
         <div class="flex flex-wrap items-center justify-between gap-2" style="margin-bottom:12px;">
           <div>
-            <h3 class="section-title">Original Plan vs Modified Scenario</h3>
+            <h3 class="section-title">${esc(gn)}: Original vs Modified</h3>
             <p class="page-sub" style="font-size:12px;">Corpus: <strong>${formatINR(baseM.projectedCorpus, masked)}</strong> → <strong class="text-primary">${formatINR(modM.projectedCorpus, masked)}</strong></p>
           </div>
-          <span class="pill pill-neutral">Score: ${baseProb.score}% → <span class="text-primary">${modProb.score}%</span></span>
+          <span class="pill pill-neutral">Probability: ${baseProb.score}% → <span class="text-primary">${modProb.score}%</span></span>
         </div>
         ${chart}
-        <div class="flex flex-wrap gap-4 muted" style="font-size:11px;font-weight:700;margin-top:10px;">
-          <span class="flex items-center gap-1"><span style="width:12px;height:3px;background:#20B67A;"></span> Original Plan</span>
-          <span class="flex items-center gap-1"><span style="width:12px;height:3px;background:#F20A83;"></span> Modified Scenario</span>
-          <span class="flex items-center gap-1"><span style="width:12px;height:2px;background:#FF9B54;"></span> Target Cost</span>
-        </div>
       </div>
     </div>
 
@@ -813,11 +1219,11 @@ function renderSimulator() {
       <div class="grid grid-12 items-center">
         <div class="col-4 text-center">
           <div class="eyebrow" style="color:var(--muted);margin-bottom:10px;">Modified Probability Score</div>
-          ${probabilityRingSVG(modProb, 148)}
+          ${probabilityRingSVG(modProb, 146)}
         </div>
         <div class="col-8">
-          <h3 class="section-title">Transparent Scoring Factors (Illustrative Model)</h3>
-          <p class="page-sub" style="font-size:12px;margin-bottom:14px;">Computed from savings rate, time remaining, required contribution, volatility fit, and price sensitivity. Not a statistically validated probability.</p>
+          <h3 class="section-title">Explainable Scoring Breakdown (Illustrative)</h3>
+          <p class="page-sub" style="font-size:12px;margin-bottom:14px;">Based on savings rate, time cushion, contribution adequacy, volatility fit, and inflation sensitivity.</p>
           <div class="grid grid-2 gap-3">
             ${modProb.factors.map((f) => `
               <div style="background:var(--surface-soft);border-radius:13px;padding:11px;">
@@ -832,6 +1238,9 @@ function renderSimulator() {
   </div>`;
 }
 
+// ==========================================
+// PAGE: PROFILE
+// ==========================================
 function renderProfile() {
   const p = ui.account.profile;
   return `
@@ -846,7 +1255,7 @@ function renderProfile() {
 
     <div class="grid grid-2">
       <div class="card space-y-sm">
-        <div class="flex items-center gap-2 section-title" style="font-size:14.5px;"><span class="text-primary">${icon('user', 16)}</span> Personal &amp; Income Details</div>
+        <div class="flex items-center gap-2 section-title" style="font-size:14.5px;"><span class="text-primary">${icon('user', 16)}</span> Personal &amp; Income</div>
         <div class="grid grid-2 gap-3">
           <div class="field"><label>Name</label><input class="input" name="name" value="${esc(p.name)}" required /></div>
           <div class="field"><label>Age</label><input class="input" type="number" name="age" min="18" max="75" value="${p.age}" /></div>
@@ -860,12 +1269,11 @@ function renderProfile() {
       <div class="card space-y-sm">
         <div class="flex items-center gap-2 section-title" style="font-size:14.5px;"><span class="text-primary">${icon('sliders', 16)}</span> Financial Assumptions</div>
         <div class="grid grid-2 gap-3">
-          <div class="field"><label>Inflation Rate (%)</label><input class="input" type="number" step="0.5" name="inflationRate" value="${(p.assumptions.inflationRate * 100).toFixed(1)}" /></div>
+          <div class="field"><label>Default Inflation (%)</label><input class="input" type="number" step="0.5" name="inflationRate" value="${(p.assumptions.inflationRate * 100).toFixed(1)}" /></div>
           <div class="field"><label>Safe Return (%)</label><input class="input" type="number" step="0.5" name="safeReturn" value="${(p.assumptions.safeReturn * 100).toFixed(1)}" /></div>
           <div class="field"><label>Growth Return (%)</label><input class="input" type="number" step="0.5" name="growthReturn" value="${(p.assumptions.growthReturn * 100).toFixed(1)}" /></div>
           <div class="field"><label>Loan Rate (%)</label><input class="input" type="number" step="0.5" name="emiInterestRate" value="${(p.assumptions.emiInterestRate * 100).toFixed(1)}" /></div>
         </div>
-        <p class="muted" style="font-size:11.5px;margin:0;">Updating assumptions dynamically recalculates Dashboard, Allocation, and EMI vs Arthly.</p>
       </div>
 
       <div class="card space-y-sm">
@@ -874,76 +1282,20 @@ function renderProfile() {
           ['paceAlerts', 'Pace & Goal Gap Alerts'],
           ['marketRiskAlerts', 'Market Risk Check-ins'],
           ['glidepathReminders', '6-Month Glidepath Reminders'],
-          ['dealAlerts', 'City Dealer & Festive Deal Alerts'],
+          ['dealAlerts', 'Product Deal Hunter Alerts'],
         ].map(([k, lbl]) => `<label class="toggle-row"><span>${lbl}</span><input type="checkbox" name="n_${k}" ${p.notifications[k] ? 'checked' : ''} /></label>`).join('')}
       </div>
 
       <div class="card space-y-sm">
-        <div class="flex items-center gap-2 section-title" style="font-size:14.5px;"><span class="text-success">${icon('shield', 16)}</span> Privacy &amp; Demo Controls</div>
+        <div class="flex items-center gap-2 section-title" style="font-size:14.5px;"><span class="text-success">${icon('shield', 16)}</span> Privacy &amp; Demo</div>
         <label class="toggle-row"><span>Hide Rupee (₹) Balances</span><input type="checkbox" name="p_hideBalances" ${p.privacy.hideBalances ? 'checked' : ''} /></label>
-        <label class="toggle-row"><span>Show City-Based Mock Offers</span><input type="checkbox" name="p_showCityOffers" ${p.privacy.showCityOffers ? 'checked' : ''} /></label>
+        <label class="toggle-row"><span>Show Deal Comparison Quotes</span><input type="checkbox" name="p_showCityOffers" ${p.privacy.showCityOffers ? 'checked' : ''} /></label>
         <div style="padding-top:8px;">
-          <button type="button" class="btn-pink-outline" data-action="reset-demo">${icon('reset', 14)} Reset Demo Data to Aarav Default</button>
+          <button type="button" class="btn-pink-outline" data-action="reset-demo">${icon('reset', 14)} Reset Demo Data</button>
         </div>
       </div>
     </div>
   </form>`;
-}
-
-function renderGoalModal() {
-  if (!ui.modal) return '';
-  const g = ui.modal.goal;
-  const infl = +(g.inflationRate * 100).toFixed(1);
-  const months = monthsBetweenNowAnd(g.targetDate);
-  const futurePrice = calcFutureGoalPrice(g.currentPrice, g.inflationRate, months / 12);
-  const blended = 0.4 * ui.account.profile.assumptions.safeReturn + 0.6 * ui.account.profile.assumptions.growthReturn;
-  const reqSip = calcRequiredMonthlySip(futurePrice, g.existingSavings, blended, months);
-
-  return `
-  <div class="modal-backdrop" id="modal-backdrop">
-    <div class="modal-card fade-in">
-      <div class="flex items-start justify-between gap-3" style="margin-bottom:16px;">
-        <div>
-          <h2 style="margin:0;font-size:20px;font-weight:800;">${ui.modal.mode === 'edit' ? 'Edit Financial Goal' : 'Create New Goal'}</h2>
-          <p class="page-sub" style="font-size:12.5px;">Inflation-adjusted target price updates live as you adjust.</p>
-        </div>
-        <button class="btn-icon" data-action="close-modal">${icon('x', 17)}</button>
-      </div>
-      <form id="goal-form" class="space-y-sm">
-        <div class="grid grid-3 gap-2" style="grid-template-columns:repeat(6,minmax(0,1fr));">
-          ${Object.entries(CATEGORY_META).map(([key, meta]) => `
-            <button type="button" class="cat-tile ${g.category === key ? 'active' : ''}" data-action="modal-cat" data-cat="${key}">
-              <img src="${meta.image}" alt="${meta.label}" />
-              <div style="font-size:10.5px;font-weight:800;margin-top:4px;">${meta.label}</div>
-            </button>`).join('')}
-        </div>
-        <div class="field"><label>Goal Title</label><input class="input" id="gm-title" value="${esc(g.title)}" placeholder="e.g., My Bike Fund" /></div>
-        <div class="grid grid-2 gap-3">
-          <div class="field"><label>Current Price (₹)</label><input class="input" type="number" id="gm-price" value="${g.currentPrice}" /></div>
-          <div class="field"><label>Target Date</label><input class="input" type="date" id="gm-date" value="${g.targetDate}" /></div>
-          <div class="field"><label>Existing Savings (₹)</label><input class="input" type="number" id="gm-savings" value="${g.existingSavings}" /></div>
-          <div class="field"><label>Monthly SIP (₹)</label><input class="input" type="number" id="gm-monthly" value="${g.monthlyContribution}" /></div>
-        </div>
-        <div class="field"><label class="flex justify-between"><span>Annual Inflation Rate</span><span class="text-primary" id="gm-infl-lbl">${infl}% p.a.</span></label><input class="slider" type="range" id="gm-infl" min="2" max="12" step="0.5" value="${infl}" /></div>
-
-        <div style="background:linear-gradient(135deg,#fff2f8,#f5f4f7);border-radius:16px;padding:14px;">
-          <div class="flex items-center gap-1 eyebrow">${icon('calc', 13)} Live Inflation-Adjusted Preview</div>
-          <div class="grid grid-3 gap-3" style="margin-top:8px;">
-            <div><div class="muted" style="font-size:11px;">Future Goal Price</div><div class="font-extrabold" style="font-size:18px;" id="gm-fp">${formatINR(futurePrice)}</div></div>
-            <div><div class="muted" style="font-size:11px;">Timeline</div><div class="font-extrabold" style="font-size:18px;" id="gm-mo">${months} mo</div></div>
-            <div><div class="muted" style="font-size:11px;">Recommended SIP</div><div class="font-extrabold text-primary" style="font-size:18px;" id="gm-sip">${formatINR(reqSip)}/mo</div></div>
-          </div>
-          <div class="muted" style="font-size:11px;margin-top:6px;">Future Price = Current × (1 + ${infl}%)^${(months / 12).toFixed(2)} yrs</div>
-        </div>
-
-        ${ui.modalError ? `<div class="error-box">${esc(ui.modalError)}</div>` : ''}
-        <div class="flex justify-end gap-2" style="padding-top:6px;">
-          <button type="button" class="btn-soft" data-action="close-modal">Cancel</button>
-          <button type="submit" class="btn-primary">${ui.modal.mode === 'edit' ? 'Save Changes' : 'Create Goal'}</button>
-        </div>
-      </form>
-    </div>
-  </div>`;
 }
 
 // ==========================================
@@ -958,6 +1310,8 @@ function render() {
     let view = '';
     switch (ui.route) {
       case 'dashboard': view = renderDashboard(); break;
+      case 'catalog': view = renderCatalog(); break;
+      case 'setup': view = renderGoalSetup(); break;
       case 'goals': view = renderGoals(); break;
       case 'allocation': view = renderAllocation(); break;
       case 'protector': view = renderProtector(); break;
@@ -966,7 +1320,7 @@ function render() {
       case 'profile': view = renderProfile(); break;
       default: view = renderDashboard();
     }
-    app.innerHTML = renderShell(view) + renderGoalModal() + (ui.toast ? `<div class="toast">${icon('checkCircle', 16)} ${esc(ui.toast)}</div>` : '');
+    app.innerHTML = renderShell(view) + (ui.toast ? `<div class="toast">${icon('checkCircle', 16)} ${esc(ui.toast)}</div>` : '');
   }
 }
 
@@ -976,32 +1330,29 @@ function render() {
 app.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) {
-    if (e.target.id === 'modal-backdrop') { ui.modal = null; render(); }
+    if (e.target.id === 'custom-backdrop') { ui.customForm.open = false; render(); }
     return;
   }
   const a = el.dataset.action;
 
   if (a === 'auth-mode') { ui.authMode = el.dataset.mode; ui.authError = ''; render(); }
-  else if (a === 'demo-login') { ui.account = loginAsDemo(); ui.route = 'dashboard'; render(); }
-  else if (a === 'ob-city') { ui.onboard.city = el.dataset.city; render(); }
-  else if (a === 'ob-cat') {
-    const cat = el.dataset.cat;
-    ui.onboard.category = cat;
-    ui.onboard.price = CATEGORY_META[cat].defaultPrice;
+  else if (a === 'demo-login') {
+    ui.account = loginAsDemo();
+    const sel = getSelectedGoal();
+    if (sel) ui.sim.inflation = Math.round((sel.inflationRate ?? 0.05) * 100);
+    ui.route = 'dashboard';
     render();
-  } else if (a === 'ob-next') {
+  } else if (a === 'ob-city') { ui.onboard.city = el.dataset.city; render(); }
+  else if (a === 'ob-next') {
     const sal = document.getElementById('ob-salary');
     if (sal) {
-      ui.onboard.salary = Number(sal.value) || 35000;
+      ui.onboard.salary = Number(sal.value) || 55000;
       ui.onboard.savings = Number(document.getElementById('ob-savings').value) || 0;
-      ui.onboard.capacity = Number(document.getElementById('ob-capacity').value) || 3000;
+      ui.onboard.capacity = Number(document.getElementById('ob-capacity').value) || 5000;
     }
     ui.onboardStep = Number(el.dataset.step);
     render();
   } else if (a === 'ob-finish') {
-    const priceInput = document.getElementById('ob-price');
-    const price = Math.max(5000, Number(priceInput?.value) || CATEGORY_META[ui.onboard.category].defaultPrice);
-    const gid = 'goal-' + Date.now();
     commit({
       ...ui.account,
       profile: {
@@ -1012,29 +1363,13 @@ app.addEventListener('click', (e) => {
         monthlyCapacity: ui.onboard.capacity,
         onboardingCompleted: true,
       },
-      goals: [{
-        id: gid,
-        title: `My ${CATEGORY_META[ui.onboard.category].label}`,
-        category: ui.onboard.category,
-        currentPrice: price,
-        targetDate: addMonthsIso(CATEGORY_META[ui.onboard.category].defaultMonths),
-        existingSavings: ui.onboard.savings,
-        monthlyContribution: ui.onboard.capacity,
-        inflationRate: 0.06,
-        initialSafePct: 70,
-        monthlySafePct: 40,
-        appliedDiscount: 0,
-        appliedDealId: null,
-        imageUrl: CATEGORY_META[ui.onboard.category].image,
-        emiDownPayment: Math.round(price * 0.15),
-        emiInterestRate: 0.12,
-        emiMonths: 24,
-      }],
-      activeGoalId: gid,
     });
-    ui.route = 'dashboard';
+    ui.route = 'catalog';
     render();
   } else if (a === 'nav') {
+    if (el.dataset.route === 'catalog') {
+      ui.catalogCategory = 'All';
+    }
     ui.route = el.dataset.route;
     ui.drawerOpen = false;
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1044,42 +1379,82 @@ app.addEventListener('click', (e) => {
   else if (a === 'toggle-mask') {
     commit({ ...ui.account, profile: { ...ui.account.profile, privacy: { ...ui.account.profile.privacy, hideBalances: !ui.account.profile.privacy.hideBalances } } });
     render();
-  } else if (a === 'open-new-goal') {
-    ui.modalError = '';
-    ui.modal = {
-      mode: 'new',
-      goal: {
-        id: 'goal-' + Date.now(), title: '', category: 'bike',
-        currentPrice: CATEGORY_META.bike.defaultPrice, targetDate: addMonthsIso(24),
-        existingSavings: 20000, monthlyContribution: 3500,
-        inflationRate: ui.account.profile.assumptions.inflationRate,
-        initialSafePct: 70, monthlySafePct: 40, appliedDiscount: 0, appliedDealId: null,
-        imageUrl: CATEGORY_META.bike.image, emiDownPayment: 20000, emiInterestRate: 0.12, emiMonths: 24,
-      },
-    };
+  } else if (a === 'catalog-cat') {
+    ui.catalogCategory = el.dataset.cat;
+    render();
+  } else if (a === 'catalog-clear') {
+    ui.catalogQuery = '';
+    ui.catalogCategory = 'All';
+    render();
+  } else if (a === 'pick-product') {
+    const product = PRODUCT_CATALOG.find((x) => x.id === el.dataset.id);
+    if (product) openSetupForProduct(product);
+  } else if (a === 'open-custom-goal') {
+    ui.customForm = { open: true, name: '', price: 45000, category: 'Custom Goal', error: '' };
+    render();
+  } else if (a === 'close-custom-goal') {
+    ui.customForm.open = false;
+    render();
+  } else if (a === 'custom-cat') {
+    ui.customForm.category = el.dataset.cat;
+    render();
+  } else if (a === 'setup-create') {
+    const d = ui.setupDraft;
+    if (!d) return;
+    if (!d.name || d.currentPrice < 1000) {
+      ui.setupError = 'Enter a valid goal name and price (minimum ₹1,000).';
+      render();
+      return;
+    }
+    d.title = d.name;
+    d.targetDate = addMonthsIso(d.targetMonths);
+    updateGoalRecord(d);
+    ui.sim.inflation = Math.round((d.inflationRate ?? 0.05) * 100);
+    ui.route = 'dashboard';
+    ui.setupDraft = null;
+    showToast(`${d.name} ${ui.setupMode === 'edit' ? 'updated' : 'created'}!`);
+  } else if (a === 'select-goal') {
+    selectGoalGlobally(el.dataset.id);
     render();
   } else if (a === 'edit-goal') {
     e.stopPropagation();
     const g = ui.account.goals.find((x) => x.id === el.dataset.id);
-    if (g) { ui.modalError = ''; ui.modal = { mode: 'edit', goal: { ...g } }; render(); }
+    if (g) openSetupForExistingGoal(g);
   } else if (a === 'delete-goal') {
     e.stopPropagation();
     const goals = ui.account.goals.filter((x) => x.id !== el.dataset.id);
-    commit({ ...ui.account, goals, activeGoalId: goals.some((x) => x.id === ui.account.activeGoalId) ? ui.account.activeGoalId : (goals[0]?.id || '') });
+    const nextId = goals.some((x) => x.id === ui.account.selectedGoalId) ? ui.account.selectedGoalId : (goals[0]?.id || '');
+    commit({ ...ui.account, goals, selectedGoalId: nextId, activeGoalId: nextId });
     showToast('Goal deleted.');
-  } else if (a === 'select-goal') {
-    commit({ ...ui.account, activeGoalId: el.dataset.id });
-    render();
-  } else if (a === 'close-modal') { ui.modal = null; render(); }
-  else if (a === 'modal-cat') {
-    const cat = el.dataset.cat;
-    ui.modal.goal.category = cat;
-    ui.modal.goal.imageUrl = CATEGORY_META[cat].image;
-    if (ui.modal.mode === 'new') {
-      ui.modal.goal.currentPrice = CATEGORY_META[cat].defaultPrice;
-      ui.modal.goal.targetDate = addMonthsIso(CATEGORY_META[cat].defaultMonths);
+  } else if (a === 'apply-deal') {
+    const ctx = el.dataset.ctx;
+    const targetGoal = ctx === 'setup' ? ui.setupDraft : getSelectedGoal();
+    if (!targetGoal) return;
+    const deals = getDealsForGoal(targetGoal);
+    const deal = deals.find((x) => x.id === el.dataset.id);
+    if (!deal) return;
+    const same = targetGoal.appliedDealId === deal.id;
+    const patch = {
+      appliedDealId: same ? null : deal.id,
+      dealSource: same ? deal.source : deal.source,
+      dealPrice: same ? targetGoal.currentPrice : deal.price,
+      dealDiscount: same ? 0 : deal.discount,
+      appliedDiscount: same ? 0 : deal.discount,
+    };
+    if (ctx === 'setup') {
+      ui.setupDraft = { ...targetGoal, ...patch };
+    } else {
+      updateGoalRecord({ ...targetGoal, ...patch });
     }
-    render();
+    showToast(same ? 'Deal removed.' : `Applied ${deal.source} deal — saved ${formatINR(deal.discount)}!`);
+  } else if (a === 'remove-deal') {
+    const ctx = el.dataset.ctx;
+    const targetGoal = ctx === 'setup' ? ui.setupDraft : getSelectedGoal();
+    if (!targetGoal) return;
+    const patch = { appliedDealId: null, appliedDiscount: 0, dealDiscount: 0 };
+    if (ctx === 'setup') ui.setupDraft = { ...targetGoal, ...patch };
+    else updateGoalRecord({ ...targetGoal, ...patch });
+    showToast('Applied deal removed.');
   } else if (a === 'mini-add') {
     const miniGoals = ui.account.miniGoals.map((mg) => {
       if (mg.id !== el.dataset.id) return mg;
@@ -1090,50 +1465,39 @@ app.addEventListener('click', (e) => {
     commit({ ...ui.account, miniGoals });
     showToast('Added ₹250 to mini goal!');
   } else if (a === 'apply-glidepath') {
-    const g = getActiveGoal();
+    const g = getSelectedGoal();
     if (g) {
-      const updated = { ...g, initialSafePct: Math.max(g.initialSafePct, 85), monthlySafePct: Math.max(g.monthlySafePct, 75) };
-      commit({ ...ui.account, goals: ui.account.goals.map((x) => (x.id === g.id ? updated : x)) });
-      showToast('Shifted allocation toward Safe assets.');
-    }
-  } else if (a === 'deal-filter') { ui.dealFilter = el.dataset.filter; render(); }
-  else if (a === 'apply-deal') {
-    const g = getActiveGoal();
-    const d = SIMULATED_DEALS.find((x) => x.id === el.dataset.id);
-    if (g && d) {
-      const same = g.appliedDealId === d.id;
-      const updated = { ...g, appliedDealId: same ? null : d.id, appliedDiscount: same ? 0 : d.originalPrice - d.discountedPrice };
-      commit({ ...ui.account, goals: ui.account.goals.map((x) => (x.id === g.id ? updated : x)) });
-      showToast(same ? 'Discount removed from goal.' : `Applied ${formatINR(d.originalPrice - d.discountedPrice)} discount!`);
+      updateGoalRecord({ ...g, initialSafePct: Math.max(g.initialSafePct, 85), monthlySafePct: Math.max(g.monthlySafePct, 75) });
+      showToast(`Shifted ${g.name || g.title} toward Safe assets.`);
     }
   } else if (a === 'sim-preset') {
     const s = WHAT_IF_SCENARIOS.find((x) => x.id === el.dataset.id);
-    const g = getActiveGoal();
+    const g = getSelectedGoal();
     if (s && g) {
       ui.sim = {
         preset: s.id,
         shock: s.marketShockPct,
-        inflation: Math.round((s.inflationOverride ?? g.inflationRate) * 100),
+        inflation: Math.round((s.inflationOverride ?? g.inflationRate ?? 0.05) * 100),
         extraMonthly: s.salaryIncreaseMonthly ?? 0,
         pauseMonths: s.incomePauseMonths ?? 0,
       };
       render();
     }
   } else if (a === 'sim-reset') {
-    const g = getActiveGoal();
-    ui.sim = { preset: 'baseline', shock: 0, inflation: Math.round((g?.inflationRate ?? 0.06) * 100), extraMonthly: 0, pauseMonths: 0 };
+    const g = getSelectedGoal();
+    ui.sim = { preset: 'baseline', shock: 0, inflation: Math.round((g?.inflationRate ?? 0.05) * 100), extraMonthly: 0, pauseMonths: 0 };
     render();
   } else if (a === 'reset-demo') {
     ui.account = resetDemoAccount();
     ui.route = 'dashboard';
-    showToast('Demo data reset to Aarav defaults.');
+    showToast('Demo data reset.');
   }
 });
 
 app.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.action === 'switch-goal') {
-    commit({ ...ui.account, activeGoalId: el.value });
+    selectGoalGlobally(el.value);
     render();
   }
 });
@@ -1141,56 +1505,53 @@ app.addEventListener('change', (e) => {
 app.addEventListener('input', (e) => {
   const el = e.target;
   const a = el.dataset.action;
-  const g = getActiveGoal();
 
-  const rerenderKeepSlider = () => {
+  // Live catalog search while preserving caret focus
+  if (el.id === 'catalog-search') {
+    const pos = el.selectionStart;
+    ui.catalogQuery = el.value;
     render();
-    if (a) {
-      const next = app.querySelector(`[data-action="${a}"]`);
-      if (next && typeof next.focus === 'function') next.focus({ preventScroll: true });
+    const next = document.getElementById('catalog-search');
+    if (next) {
+      next.focus();
+      try { next.setSelectionRange(pos, pos); } catch { /* ignore */ }
     }
+    return;
+  }
+
+  const rerenderKeepFocus = (selector) => {
+    render();
+    const next = app.querySelector(selector);
+    if (next && typeof next.focus === 'function') next.focus({ preventScroll: true });
   };
 
-  if (a === 'alloc-init' && g) {
-    const updated = { ...g, initialSafePct: Number(el.value) };
-    commit({ ...ui.account, goals: ui.account.goals.map((x) => (x.id === g.id ? updated : x)) });
-    rerenderKeepSlider();
-  } else if (a === 'alloc-monthly' && g) {
-    const updated = { ...g, monthlySafePct: Number(el.value) };
-    commit({ ...ui.account, goals: ui.account.goals.map((x) => (x.id === g.id ? updated : x)) });
-    rerenderKeepSlider();
-  } else if (a === 'emi-rate' && g) {
-    const updated = { ...g, emiInterestRate: Number(el.value) / 100 };
-    commit({ ...ui.account, goals: ui.account.goals.map((x) => (x.id === g.id ? updated : x)) });
-    rerenderKeepSlider();
-  } else if (a === 'emi-months' && g) {
-    const updated = { ...g, emiMonths: Number(el.value) };
-    commit({ ...ui.account, goals: ui.account.goals.map((x) => (x.id === g.id ? updated : x)) });
-    rerenderKeepSlider();
-  } else if (a === 'sim-shock') { ui.sim.preset = 'custom'; ui.sim.shock = Number(el.value); rerenderKeepSlider(); }
-  else if (a === 'sim-infl') { ui.sim.preset = 'custom'; ui.sim.inflation = Number(el.value); rerenderKeepSlider(); }
-  else if (a === 'sim-extra') { ui.sim.preset = 'custom'; ui.sim.extraMonthly = Number(el.value); rerenderKeepSlider(); }
-  else if (a === 'sim-pause') { ui.sim.preset = 'custom'; ui.sim.pauseMonths = Number(el.value); rerenderKeepSlider(); }
-  else if (ui.modal && ['gm-title', 'gm-price', 'gm-date', 'gm-savings', 'gm-monthly', 'gm-infl'].includes(el.id)) {
-    const goal = ui.modal.goal;
-    if (el.id === 'gm-title') goal.title = el.value;
-    if (el.id === 'gm-price') goal.currentPrice = Math.max(0, Number(el.value) || 0);
-    if (el.id === 'gm-date') goal.targetDate = el.value;
-    if (el.id === 'gm-savings') goal.existingSavings = Math.max(0, Number(el.value) || 0);
-    if (el.id === 'gm-monthly') goal.monthlyContribution = Math.max(0, Number(el.value) || 0);
-    if (el.id === 'gm-infl') goal.inflationRate = Number(el.value) / 100;
-    const months = monthsBetweenNowAnd(goal.targetDate);
-    const fp = calcFutureGoalPrice(goal.currentPrice, goal.inflationRate, months / 12);
-    const blended = 0.4 * ui.account.profile.assumptions.safeReturn + 0.6 * ui.account.profile.assumptions.growthReturn;
-    const sip = calcRequiredMonthlySip(fp, goal.existingSavings, blended, months);
-    const fpEl = document.getElementById('gm-fp');
-    const moEl = document.getElementById('gm-mo');
-    const sipEl = document.getElementById('gm-sip');
-    const ilEl = document.getElementById('gm-infl-lbl');
-    if (fpEl) fpEl.textContent = formatINR(fp);
-    if (moEl) moEl.textContent = `${months} mo`;
-    if (sipEl) sipEl.textContent = `${formatINR(sip)}/mo`;
-    if (ilEl) ilEl.textContent = `${(goal.inflationRate * 100).toFixed(1)}% p.a.`;
+  if (a === 'setup-price' && ui.setupDraft) {
+    ui.setupDraft.currentPrice = Math.max(0, Number(el.value) || 0);
+    ui.setupDraft.mrp = ui.setupDraft.currentPrice;
+    ui.setupDraft.emiDownPayment = Math.round(ui.setupDraft.currentPrice * 0.15);
+    rerenderKeepFocus('[data-action="setup-price"]');
+  } else if (a === 'setup-months' && ui.setupDraft) {
+    ui.setupDraft.targetMonths = clamp(Number(el.value), 3, 36);
+    ui.setupDraft.targetDate = addMonthsIso(ui.setupDraft.targetMonths);
+    ui.setupDraft.emiMonths = Math.min(36, Math.max(6, ui.setupDraft.targetMonths));
+    rerenderKeepFocus('[data-action="setup-months"]');
+  } else if (a === 'setup-lump' && ui.setupDraft) {
+    ui.setupDraft.existingSavings = Math.max(0, Number(el.value) || 0);
+    rerenderKeepFocus('[data-action="setup-lump"]');
+  } else if (a === 'setup-sip' && ui.setupDraft) {
+    ui.setupDraft.monthlyContribution = Math.max(0, Number(el.value) || 0);
+    rerenderKeepFocus('[data-action="setup-sip"]');
+  } else {
+    const g = getSelectedGoal();
+    if (!g) return;
+    if (a === 'alloc-init') { updateGoalRecord({ ...g, initialSafePct: Number(el.value) }); rerenderKeepFocus('[data-action="alloc-init"]'); }
+    else if (a === 'alloc-monthly') { updateGoalRecord({ ...g, monthlySafePct: Number(el.value) }); rerenderKeepFocus('[data-action="alloc-monthly"]'); }
+    else if (a === 'emi-rate') { updateGoalRecord({ ...g, emiInterestRate: Number(el.value) / 100 }); rerenderKeepFocus('[data-action="emi-rate"]'); }
+    else if (a === 'emi-months') { updateGoalRecord({ ...g, emiMonths: Number(el.value) }); rerenderKeepFocus('[data-action="emi-months"]'); }
+    else if (a === 'sim-shock') { ui.sim.preset = 'custom'; ui.sim.shock = Number(el.value); rerenderKeepFocus('[data-action="sim-shock"]'); }
+    else if (a === 'sim-infl') { ui.sim.preset = 'custom'; ui.sim.inflation = Number(el.value); rerenderKeepFocus('[data-action="sim-infl"]'); }
+    else if (a === 'sim-extra') { ui.sim.preset = 'custom'; ui.sim.extraMonthly = Number(el.value); rerenderKeepFocus('[data-action="sim-extra"]'); }
+    else if (a === 'sim-pause') { ui.sim.preset = 'custom'; ui.sim.pauseMonths = Number(el.value); rerenderKeepFocus('[data-action="sim-pause"]'); }
   }
 });
 
@@ -1207,17 +1568,30 @@ app.addEventListener('submit', (e) => {
     ui.account = res.account;
     ui.authError = '';
     ui.onboardStep = 1;
-    ui.route = 'dashboard';
+    ui.route = res.account.profile.onboardingCompleted ? 'dashboard' : 'dashboard';
     render();
-  } else if (form.id === 'goal-form') {
-    const goal = ui.modal.goal;
-    if (!goal.title.trim()) { ui.modalError = 'Please enter a goal title.'; render(); return; }
-    if (goal.currentPrice < 1000) { ui.modalError = 'Enter a price of at least ₹1,000.'; render(); return; }
-    const exists = ui.account.goals.some((x) => x.id === goal.id);
-    const goals = exists ? ui.account.goals.map((x) => (x.id === goal.id ? goal : x)) : [...ui.account.goals, goal];
-    commit({ ...ui.account, goals, activeGoalId: goal.id });
-    ui.modal = null;
-    showToast(exists ? 'Goal updated!' : 'New goal created!');
+  } else if (form.id === 'custom-goal-form') {
+    const fd = new FormData(form);
+    const name = String(fd.get('cname') || '').trim();
+    const price = Number(fd.get('cprice')) || 0;
+    if (name.length < 2) { ui.customForm.error = 'Enter a goal name.'; render(); return; }
+    if (price < 1000) { ui.customForm.error = 'Enter a price of at least ₹1,000.'; render(); return; }
+    const cat = ui.customForm.category || 'Custom Goal';
+    const customProduct = {
+      id: `custom-${Date.now()}`,
+      name,
+      brand: 'Custom Goal',
+      category: cat,
+      mrp: price,
+      currentPrice: price,
+      dealPrice: Math.round(price * 0.94),
+      dealSource: 'Online Best Quote',
+      dealDiscount: Math.round(price * 0.06),
+      image: fallbackImageFor(cat, name),
+      defaultMonths: 12,
+    };
+    ui.customForm.open = false;
+    openSetupForProduct(customProduct);
   } else if (form.id === 'profile-form') {
     const fd = new FormData(form);
     const p = ui.account.profile;
@@ -1233,7 +1607,7 @@ app.addEventListener('submit', (e) => {
         monthlyCapacity: Math.max(0, Number(fd.get('monthlyCapacity')) || 0),
         assumptions: {
           ...p.assumptions,
-          inflationRate: Math.max(0, Number(fd.get('inflationRate')) || 6) / 100,
+          inflationRate: Math.max(0, Number(fd.get('inflationRate')) || 5) / 100,
           safeReturn: Math.max(0, Number(fd.get('safeReturn')) || 7) / 100,
           growthReturn: Math.max(0, Number(fd.get('growthReturn')) || 11) / 100,
           emiInterestRate: Math.max(0, Number(fd.get('emiInterestRate')) || 12) / 100,
@@ -1254,7 +1628,7 @@ app.addEventListener('submit', (e) => {
   }
 });
 
-// Chart Hover Tooltip
+// Chart hover tooltip
 document.addEventListener('mousemove', (e) => {
   const hit = e.target.closest('[data-tip]');
   if (!hit) { tipEl.style.display = 'none'; return; }

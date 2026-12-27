@@ -1,4 +1,4 @@
-// Pure Arthly Financial Math Engine (mirrors src/lib/finance.ts & src/lib/format.ts)
+// Pure Arthly Financial Math Engine (supports 5% default inflation, deal price overrides, next SIP date)
 
 export function clamp(n, min, max) {
   return Math.max(min, Math.min(max, n));
@@ -29,14 +29,30 @@ export function addMonthsIso(months, base = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(Math.min(28, base.getDate())).padStart(2, '0')}`;
 }
 
+export function getNextSipDate(dayOfMonth = 5) {
+  const now = new Date();
+  let d = new Date(now.getFullYear(), now.getMonth(), dayOfMonth);
+  if (d <= now) d = new Date(now.getFullYear(), now.getMonth() + 1, dayOfMonth);
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function calcFutureGoalPrice(currentPrice, inflationRate, years) {
   return currentPrice * Math.pow(1 + inflationRate, Math.max(0, years));
 }
 
 export function monthsBetweenNowAnd(targetDateIso, ref = new Date()) {
   const target = new Date(targetDateIso);
-  if (Number.isNaN(target.getTime())) return 24;
+  if (Number.isNaN(target.getTime())) return 12;
   return clamp((target.getFullYear() - ref.getFullYear()) * 12 + (target.getMonth() - ref.getMonth()), 1, 240);
+}
+
+export function getEffectivePrice(goal) {
+  if (!goal) return 0;
+  const base = Number(goal.currentPrice) || 0;
+  if (goal.appliedDealId && Number(goal.appliedDiscount) > 0) {
+    return Math.max(0, base - Number(goal.appliedDiscount));
+  }
+  return Math.max(0, base);
 }
 
 export function simulateBuckets({
@@ -139,18 +155,20 @@ export function estimateMonthsToReach(
 }
 
 export function calculateGoalMetrics(goal, assumptions, overrides = {}) {
-  const monthsRemaining = overrides.monthsOverride ?? monthsBetweenNowAnd(goal.targetDate);
+  const monthsRemaining = overrides.monthsOverride ?? (goal.targetMonths ? clamp(Number(goal.targetMonths), 1, 240) : monthsBetweenNowAnd(goal.targetDate));
   const yearsRemaining = monthsRemaining / 12;
-  const inflationRate = overrides.inflationRate ?? goal.inflationRate ?? assumptions.inflationRate;
-  const initialSafePct = overrides.initialSafePct ?? goal.initialSafePct;
-  const monthlySafePct = overrides.monthlySafePct ?? goal.monthlySafePct;
-  const monthlyAmount = Math.max(0, goal.monthlyContribution + (overrides.extraMonthly ?? 0));
+  const inflationRate = overrides.inflationRate ?? goal.inflationRate ?? assumptions.inflationRate ?? 0.05;
+  const initialSafePct = overrides.initialSafePct ?? goal.initialSafePct ?? 70;
+  const monthlySafePct = overrides.monthlySafePct ?? goal.monthlySafePct ?? 40;
+  const monthlyAmount = Math.max(0, (Number(goal.monthlyContribution) || 0) + (overrides.extraMonthly ?? 0));
+  const initialAmount = Math.max(0, Number(goal.existingSavings) || 0);
 
-  const futureGoalPrice = calcFutureGoalPrice(goal.currentPrice, inflationRate, yearsRemaining);
-  const discountedTarget = Math.max(0, futureGoalPrice - (goal.appliedDiscount || 0));
+  const rawFuturePrice = calcFutureGoalPrice(Number(goal.currentPrice) || 0, inflationRate, yearsRemaining);
+  const effectiveNowPrice = getEffectivePrice(goal);
+  const discountedTarget = calcFutureGoalPrice(effectiveNowPrice, inflationRate, yearsRemaining);
 
   const sim = simulateBuckets({
-    initialAmount: goal.existingSavings,
+    initialAmount,
     monthlyAmount,
     months: monthsRemaining,
     initialSafePct,
@@ -166,11 +184,11 @@ export function calculateGoalMetrics(goal, assumptions, overrides = {}) {
   const blendedReturn = assumptions.safeReturn * (1 - avgGrowthWeight) + assumptions.growthReturn * avgGrowthWeight;
   const estimatedReturns = sim.totalCorpus - sim.totalInvested;
   const gap = discountedTarget - sim.totalCorpus;
-  const completionPct = discountedTarget > 0 ? clamp((goal.existingSavings / discountedTarget) * 100, 0, 100) : 100;
-  const requiredMonthlySip = calcRequiredMonthlySip(discountedTarget, goal.existingSavings, blendedReturn, monthsRemaining);
+  const completionPct = discountedTarget > 0 ? clamp((initialAmount / discountedTarget) * 100, 0, 100) : 100;
+  const requiredMonthlySip = calcRequiredMonthlySip(discountedTarget, initialAmount, blendedReturn, monthsRemaining);
   const estMonths = estimateMonthsToReach(
     discountedTarget,
-    goal.existingSavings,
+    initialAmount,
     monthlyAmount,
     initialSafePct,
     monthlySafePct,
@@ -183,7 +201,9 @@ export function calculateGoalMetrics(goal, assumptions, overrides = {}) {
   return {
     monthsRemaining,
     yearsRemaining,
-    futureGoalPrice,
+    inflationRate,
+    effectiveNowPrice,
+    futureGoalPrice: rawFuturePrice,
     discountedTarget,
     totalInvested: sim.totalInvested,
     safeCorpus: sim.safeCorpus,
@@ -195,16 +215,19 @@ export function calculateGoalMetrics(goal, assumptions, overrides = {}) {
     completionPct,
     requiredMonthlySip,
     estimatedAchievementDate: formatDateShort(addMonthsIso(estMonths)),
+    nextSipDate: getNextSipDate(5),
     projection: sim.projection,
   };
 }
 
 export function calculateEmiBreakdown(goal, assumptions) {
-  const productPrice = goal.currentPrice;
-  const downPayment = goal.emiDownPayment !== undefined ? Math.min(goal.emiDownPayment, productPrice) : Math.round(productPrice * assumptions.emiDownPaymentPct);
+  const productPrice = Math.max(0, Number(goal.currentPrice) || 0);
+  const downPayment = goal.emiDownPayment !== undefined
+    ? Math.min(Number(goal.emiDownPayment) || 0, productPrice)
+    : Math.round(productPrice * (assumptions.emiDownPaymentPct ?? 0.15));
   const loanPrincipal = Math.max(0, productPrice - downPayment);
-  const interestRate = goal.emiInterestRate ?? assumptions.emiInterestRate;
-  const tenureMonths = goal.emiMonths ?? assumptions.emiMonths;
+  const interestRate = goal.emiInterestRate ?? assumptions.emiInterestRate ?? 0.12;
+  const tenureMonths = goal.emiMonths ?? assumptions.emiMonths ?? 24;
   const mr = interestRate / 12;
   const monthlyEmi = loanPrincipal === 0 || mr <= 0
     ? loanPrincipal / Math.max(1, tenureMonths)
@@ -223,20 +246,21 @@ export function calculateEmiBreakdown(goal, assumptions) {
 }
 
 export function calculateProbabilityScore(goal, metrics, profile, opts = {}) {
-  const monthlyContrib = Math.max(0, goal.monthlyContribution);
+  const monthlyContrib = Math.max(0, Number(goal.monthlyContribution) || 0);
   const req = Math.max(1, metrics.requiredMonthlySip);
   const coverage = metrics.projectedCorpus / Math.max(1, metrics.discountedTarget);
 
-  const contribScore = clamp(Math.round((monthlyContrib / req) * 28), 0, 30);
-  const savingsRate = profile.monthlySalary > 0 ? monthlyContrib / profile.monthlySalary : 0;
-  const savingsRateScore = clamp(Math.round((savingsRate / 0.15) * 18) + (coverage >= 1 ? 2 : 0), 4, 20);
-  const timeScore = metrics.monthsRemaining >= 24 ? 18 : metrics.monthsRemaining >= 15 ? 15 : metrics.monthsRemaining >= 9 ? 11 : 7;
-  const growthShare = 100 - goal.monthlySafePct;
+  const contribScore = metrics.requiredMonthlySip === 0 ? 30 : clamp(Math.round((monthlyContrib / req) * 28), 0, 30);
+  const salary = Math.max(1, Number(profile.monthlySalary) || 35000);
+  const savingsRate = monthlyContrib / salary;
+  const savingsRateScore = clamp(Math.round((savingsRate / 0.15) * 16) + (coverage >= 1 ? 4 : 0), 4, 20);
+  const timeScore = metrics.monthsRemaining >= 24 ? 18 : metrics.monthsRemaining >= 15 ? 15 : metrics.monthsRemaining >= 9 ? 11 : 8;
+  const growthShare = 100 - (goal.monthlySafePct ?? 40);
   const idealGrowth = metrics.monthsRemaining <= 6 ? 15 : metrics.monthsRemaining <= 12 ? 35 : 60;
   const volatilityScore = clamp(Math.round(15 - Math.abs(growthShare - idealGrowth) * 0.16), 4, 15);
-  const infl = opts.inflationRate ?? goal.inflationRate;
+  const infl = opts.inflationRate ?? goal.inflationRate ?? 0.05;
   const shock = opts.marketShockPct ?? 0;
-  const inflPen = infl > 0.06 ? (infl - 0.06) * 140 : 0;
+  const inflPen = infl > 0.05 ? (infl - 0.05) * 140 : 0;
   const shockAdj = shock < 0 ? Math.abs(shock) * 0.35 : -Math.min(4, shock * 0.12);
   const priceScore = clamp(Math.round(12 - inflPen - shockAdj), 2, 15);
 

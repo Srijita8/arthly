@@ -1,18 +1,10 @@
 import { addMonthsIso } from './finance.js';
+import { createGoalFromProduct, getProductById } from './catalog.js';
 
 export const INDIAN_CITIES = [
   'Indore', 'Bengaluru', 'Mumbai', 'Pune', 'Hyderabad', 'Delhi NCR',
   'Jaipur', 'Ahmedabad', 'Chennai', 'Kolkata', 'Chandigarh', 'Kochi',
 ];
-
-export const CATEGORY_META = {
-  bike: { label: 'Bike', image: './public/images/bike.jpg', defaultPrice: 130000, defaultMonths: 24 },
-  laptop: { label: 'Laptop', image: './public/images/laptop.jpg', defaultPrice: 85000, defaultMonths: 14 },
-  vacation: { label: 'Vacation', image: './public/images/vacation.jpg', defaultPrice: 60000, defaultMonths: 12 },
-  wedding: { label: 'Wedding', image: './public/images/wedding.jpg', defaultPrice: 500000, defaultMonths: 36 },
-  education: { label: 'Education', image: './public/images/education.jpg', defaultPrice: 120000, defaultMonths: 18 },
-  custom: { label: 'Custom Goal', image: './public/images/lifestyle.jpg', defaultPrice: 45000, defaultMonths: 10 },
-};
 
 export const WHAT_IF_SCENARIOS = [
   { id: 'market-drop', code: 'A', name: 'Market falls by 15%', subtitle: 'Drawdown in Growth equity bucket.', marketShockPct: -15 },
@@ -22,142 +14,70 @@ export const WHAT_IF_SCENARIOS = [
   { id: 'income-pause', code: 'E', name: 'Temporary income pause', subtitle: '3-month pause on new SIPs.', marketShockPct: 0, incomePauseMonths: 3 },
 ];
 
-export const SIMULATED_DEALS = [
-  {
-    id: 'deal-bike-indore-1',
-    category: 'bike',
-    title: 'Sporty 160cc Street Bike — Cash Bonus',
-    type: 'dealer',
-    city: 'Indore',
-    dealerName: 'Malwa Motors, Vijay Nagar',
-    originalPrice: 130000,
-    discountedPrice: 123000,
-    validUntil: '2027-01-31',
-    highlight: 'Flat ₹7,000 off for outright cash/UPI purchase with zero dealer loan fee.',
-    badge: 'Dealer Offer',
-    imageUrl: './public/images/bike.jpg',
-  },
-  {
-    id: 'deal-bike-festive-2',
-    category: 'bike',
-    title: 'Year-End Festive Accessories Bundle',
-    type: 'festive',
-    city: 'Indore',
-    dealerName: 'Narmada Auto Hub, AB Road',
-    originalPrice: 130000,
-    discountedPrice: 125500,
-    validUntil: '2027-01-15',
-    highlight: '₹4,500 price drop plus complimentary helmet and riding gloves.',
-    badge: 'Festive Deal',
-    imageUrl: './public/images/bike.jpg',
-  },
-  {
-    id: 'deal-bike-preowned-3',
-    category: 'bike',
-    title: 'Certified 2024 160cc Commuter (8,400 km)',
-    type: 'preowned',
-    city: 'Indore',
-    dealerName: 'TorqueLoop Pre-Owned, Palasia',
-    originalPrice: 130000,
-    discountedPrice: 96000,
-    validUntil: '2027-01-20',
-    highlight: 'Single-owner inspected listing — save ₹34,000 vs showroom price.',
-    badge: 'Pre-Owned',
-    imageUrl: './public/images/bike.jpg',
-  },
-  {
-    id: 'deal-bike-alt-4',
-    category: 'bike',
-    title: '125cc Value Commuter Alternative (New)',
-    type: 'alternative',
-    city: 'Pan-India',
-    dealerName: 'Authorised City Showrooms',
-    originalPrice: 130000,
-    discountedPrice: 108000,
-    validUntil: '2027-02-28',
-    highlight: 'Lower cost + better mileage helps you buy 6 months sooner.',
-    badge: 'Alternative',
-    imageUrl: './public/images/bike.jpg',
-  },
-  {
-    id: 'deal-laptop-1',
-    category: 'laptop',
-    title: '14" Aluminum Ultrabook — Cashback Offer',
-    type: 'festive',
-    city: 'Pan-India',
-    dealerName: 'Digital Loft Retail (Simulated)',
-    originalPrice: 85000,
-    discountedPrice: 77500,
-    validUntil: '2027-01-25',
-    highlight: 'Instant ₹7,500 outright payment discount vs no-cost EMI markup.',
-    badge: 'Festive Deal',
-    imageUrl: './public/images/laptop.jpg',
-  },
-  {
-    id: 'deal-vacation-1',
-    category: 'vacation',
-    title: 'Early-Bird Goa 4N/5D Boutique Bundle',
-    type: 'dealer',
-    city: 'Pan-India',
-    dealerName: 'Coastline Escapes (Simulated)',
-    originalPrice: 60000,
-    discountedPrice: 51500,
-    validUntil: '2027-02-10',
-    highlight: 'Book 60 days ahead with full cash to unlock ₹8,500 early-bird savings.',
-    badge: 'Early Bird',
-    imageUrl: './public/images/vacation.jpg',
-  },
-  {
-    id: 'deal-edu-1',
-    category: 'education',
-    title: 'Product & Data Cohort — Early Pay Waiver',
-    type: 'alternative',
-    city: 'Pan-India',
-    dealerName: 'SkillArc Academy (Simulated)',
-    originalPrice: 120000,
-    discountedPrice: 102000,
-    validUntil: '2027-01-31',
-    highlight: 'One-time fee waiver saves ₹18,000 compared with instalment financing.',
-    badge: 'Scholarship',
-    imageUrl: './public/images/education.jpg',
-  },
-  {
-    id: 'deal-custom-1',
-    category: 'custom',
-    title: 'Refurbished Mirrorless Creator Kit (Grade A)',
-    type: 'preowned',
-    city: 'Indore',
-    dealerName: 'LensBay Verified (Simulated)',
-    originalPrice: 45000,
-    discountedPrice: 36500,
-    validUntil: '2027-02-15',
-    highlight: '6-month seller warranty with ₹8,500 lower target price.',
-    badge: 'Pre-Owned',
-    imageUrl: './public/images/lifestyle.jpg',
-  },
-];
-
 export const DEFAULT_MINI_GOALS = [
   { id: 'mini-1', title: 'Save ₹500 in two months', targetAmount: 500, savedAmount: 500, durationLabel: '2 months', badge: 'First Spark', message: 'Momentum built! Small wins compound into debt-free habits.', completed: true },
-  { id: 'mini-2', title: 'Save ₹2,000 for a riding accessory', targetAmount: 2000, savedAmount: 1350, durationLabel: '3 months', badge: 'Gear Up', message: 'Only ₹650 away from buying gloves & lock paid in full.', completed: false },
-  { id: 'mini-3', title: 'Complete first monthly SIP milestone', targetAmount: 3000, savedAmount: 3000, durationLabel: 'Month 1', badge: 'Consistency Champ', message: 'Your first ₹3,000 automated goal deposit is logged!', completed: true },
+  { id: 'mini-2', title: 'Save ₹2,000 for an accessory', targetAmount: 2000, savedAmount: 1350, durationLabel: '3 months', badge: 'Gear Up', message: 'Only ₹650 away from buying accessories paid in full.', completed: false },
+  { id: 'mini-3', title: 'Complete first monthly SIP milestone', targetAmount: 3000, savedAmount: 3000, durationLabel: 'Month 1', badge: 'Consistency Champ', message: 'Your first automated goal deposit is logged!', completed: true },
 ];
 
-export function createDemoAaravState() {
+/**
+ * Isolated illustrative story card shown ONLY in the "Example: Aarav's Story" section on the Dashboard.
+ * Never interacts with or overrides the user's actual selectedGoal.
+ */
+export const AARAV_STORY = {
+  title: "Example: Aarav's Story",
+  person: 'Aarav, 23 · Indore · ₹35,000/mo salary',
+  goalLabel: '160cc Commuter Bike',
+  priceToday: 130000,
+  initialSavings: 40000,
+  monthlySip: 3000,
+  months: 24,
+  emiTotal: 144274,
+  arthlyCorpus: 126646,
+  image: './public/images/bike.jpg',
+  takeaway: 'By saving ₹40k upfront + ₹3k/month across Safe & Growth funds instead of taking a 12% two-wheeler loan, Aarav built ₹1,26,646 and avoided ₹14,274 in loan interest.',
+};
+
+export function createDefaultAccountState() {
+  const macbook = getProductById('lap-macbook-air-m3');
+  const iphone = getProductById('phn-iphone-16');
+
+  const g1 = createGoalFromProduct(macbook, {
+    id: 'goal-macbook-air-m3',
+    targetMonths: 18,
+    targetDate: addMonthsIso(18),
+    existingSavings: 25000,
+    monthlyContribution: 5000,
+    inflationRate: 0.05,
+    initialSafePct: 70,
+    monthlySafePct: 40,
+  });
+
+  const g2 = createGoalFromProduct(iphone, {
+    id: 'goal-iphone-16',
+    targetMonths: 12,
+    targetDate: addMonthsIso(12),
+    existingSavings: 15000,
+    monthlyContribution: 5200,
+    inflationRate: 0.05,
+    initialSafePct: 75,
+    monthlySafePct: 60,
+  });
+
   return {
     profile: {
-      id: 'aarav-demo',
-      name: 'Aarav',
-      email: 'aarav@arthly.demo',
-      age: 23,
-      city: 'Indore',
-      monthlySalary: 35000,
-      currentSavings: 40000,
-      monthlyCapacity: 3000,
+      id: 'demo-user',
+      name: 'Guest',
+      email: 'demo@arthly.app',
+      age: 24,
+      city: 'Bengaluru',
+      monthlySalary: 55000,
+      currentSavings: 25000,
+      monthlyCapacity: 8000,
       riskComfort: 'balanced',
       onboardingCompleted: true,
       assumptions: {
-        inflationRate: 0.06,
+        inflationRate: 0.05, // 5% default inflation
         safeReturn: 0.07,
         growthReturn: 0.11,
         emiInterestRate: 0.12,
@@ -168,45 +88,12 @@ export function createDemoAaravState() {
       privacy: { hideBalances: false, showCityOffers: true },
       createdAt: new Date().toISOString(),
     },
-    goals: [
-      {
-        id: 'goal-bike-1',
-        title: '160cc Naked Street Bike',
-        category: 'bike',
-        currentPrice: 130000,
-        targetDate: addMonthsIso(24),
-        existingSavings: 40000,
-        monthlyContribution: 3000,
-        inflationRate: 0.06,
-        initialSafePct: 70,
-        monthlySafePct: 40,
-        appliedDiscount: 7000,
-        appliedDealId: 'deal-bike-indore-1',
-        imageUrl: './public/images/bike.jpg',
-        emiDownPayment: 20000,
-        emiInterestRate: 0.12,
-        emiMonths: 24,
-      },
-      {
-        id: 'goal-laptop-2',
-        title: '14" Creator Ultrabook',
-        category: 'laptop',
-        currentPrice: 85000,
-        targetDate: addMonthsIso(14),
-        existingSavings: 15000,
-        monthlyContribution: 4500,
-        inflationRate: 0.05,
-        initialSafePct: 75,
-        monthlySafePct: 60,
-        appliedDiscount: 0,
-        appliedDealId: null,
-        imageUrl: './public/images/laptop.jpg',
-        emiDownPayment: 12000,
-        emiInterestRate: 0.14,
-        emiMonths: 18,
-      },
-    ],
+    goals: [g1, g2],
     miniGoals: DEFAULT_MINI_GOALS.map((m) => ({ ...m })),
-    activeGoalId: 'goal-bike-1',
+    selectedGoalId: g1.id,
+    activeGoalId: g1.id,
   };
 }
+
+// Keep alias so any existing import continues to work cleanly
+export const createDemoAaravState = createDefaultAccountState;

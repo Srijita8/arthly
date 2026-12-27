@@ -1,7 +1,7 @@
-import { createDemoAaravState } from './seed.js';
+import { createDefaultAccountState } from './seed.js';
 
-const STORAGE_KEY = 'arthly_demo_accounts_v1';
-const SESSION_KEY = 'arthly_demo_session_v1';
+const STORAGE_KEY = 'arthly_demo_accounts_v2';
+const SESSION_KEY = 'arthly_demo_session_v2';
 
 function hashDemo(str) {
   let h = 2166136261;
@@ -18,7 +18,7 @@ function readDB() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return JSON.parse(raw);
   } catch { /* ignore */ }
-  const demo = createDemoAaravState();
+  const demo = createDefaultAccountState();
   const db = { [demo.profile.email.toLowerCase()]: { hash: hashDemo('arthly123'), state: demo } };
   writeDB(db);
   return db;
@@ -37,9 +37,9 @@ export function getSessionAccount() {
 
 export function loginAsDemo() {
   const db = readDB();
-  const key = 'aarav@arthly.demo';
+  const key = 'demo@arthly.app';
   if (!db[key]) {
-    db[key] = { hash: hashDemo('arthly123'), state: createDemoAaravState() };
+    db[key] = { hash: hashDemo('arthly123'), state: createDefaultAccountState() };
     writeDB(db);
   }
   localStorage.setItem(SESSION_KEY, key);
@@ -65,11 +65,12 @@ export function signupWithEmail(name, email, password) {
   if ((password || '').length < 6) return { error: 'Password must be at least 6 characters.' };
   const db = readDB();
   if (db[norm]) return { error: 'An account with this email already exists. Try logging in.' };
-  const base = createDemoAaravState();
+  const base = createDefaultAccountState();
   const fresh = {
     profile: { ...base.profile, id: 'u-' + Date.now(), name: name.trim(), email: norm, onboardingCompleted: false },
     goals: [],
     miniGoals: base.miniGoals.map((m) => ({ ...m, savedAmount: 0, completed: false })),
+    selectedGoalId: '',
     activeGoalId: '',
   };
   db[norm] = { hash: hashDemo(password), state: fresh };
@@ -91,10 +92,10 @@ export function logoutAccount() {
 }
 
 export function resetDemoAccount() {
-  const demo = createDemoAaravState();
+  const demo = createDefaultAccountState();
   const db = readDB();
-  db['aarav@arthly.demo'] = { hash: hashDemo('arthly123'), state: demo };
+  db['demo@arthly.app'] = { hash: hashDemo('arthly123'), state: demo };
   writeDB(db);
-  localStorage.setItem(SESSION_KEY, 'aarav@arthly.demo');
+  localStorage.setItem(SESSION_KEY, 'demo@arthly.app');
   return demo;
 }
